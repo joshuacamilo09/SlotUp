@@ -359,6 +359,7 @@ class PlanoItem(BaseModel):
 
 
 class PlanoSolucao(BaseModel):
+    cost: float
     items: list[PlanoItem]
 
 class PlanoMotivo(BaseModel):
@@ -374,12 +375,23 @@ class PlanoFalha(BaseModel):
     message: str
     reasons: list[PlanoMotivo] = []  # um motivo por recurso (vazio quando a falha é da combinação)
 
+class PlanoStats(BaseModel):
+    """Números da busca do CSP, para o painel "Como o CSP pensou"."""
+
+    nodes: int            # combinações experimentadas
+    solutions: int        # planos válidos encontrados pelo caminho
+    prunes: int           # ramos cortados pelo branch and bound
+    time_ms: float
+    limit_reached: bool
+    limit: str | None = None  # "time" ou "nodes": que limite parou a busca
+
 class PlanoOut(BaseModel):
     """A resposta do scheduling, só com o que a tela usa (sem custo nem estatísticas)."""
 
     status: Literal["OK", "NO_SOLUTION"]
     plan: PlanoSolucao | None
     failure: PlanoFalha | None
+    stats: PlanoStats | None = None
 
 class ConfirmarItem(BaseModel):
     """Um item do plano que a tela recebeu, tal como vai ser reservado."""

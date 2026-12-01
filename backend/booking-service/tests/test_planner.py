@@ -126,7 +126,7 @@ def test_sem_historico_nao_ha_favorito(client, user, scheduling):
 
 
 # --------------------------------------------------------------------------- a resposta
-def test_devolve_o_plano_sem_custo_nem_estatisticas(client, user, scheduling):
+def test_devolve_o_plano_com_custo_e_estatisticas(client, user, scheduling):
     rid = str(uuid.uuid4())
     scheduling["resposta"] = {
         "status": "OK", "mode": "plan", "alternatives": None, "failure": None, "stats": SEM_SOLUCAO["stats"],
@@ -134,8 +134,9 @@ def test_devolve_o_plano_sem_custo_nem_estatisticas(client, user, scheduling):
                                           "start": "09:00", "end": "10:00"}]},
     }
     body = planear(client, user, sala()).json()
-    assert body == {"status": "OK", "failure": None, "plan": {"items": [
-        {"activity_id": "a1", "resource_id": rid, "resource_name": "Sala A", "start": "09:00", "end": "10:00"}]}}
+    assert body["plan"]["cost"] == 12.5
+    assert body["stats"] == {**SEM_SOLUCAO["stats"], "limit": None}  # o "limit" vem com o padrão
+    assert "mode" not in body and "alternatives" not in body  # o resto continua cortado
 
 
 def test_sem_solucao_devolve_o_motivo(client, user, scheduling):
@@ -143,6 +144,7 @@ def test_sem_solucao_devolve_o_motivo(client, user, scheduling):
     assert body["status"] == "NO_SOLUTION" and body["plan"] is None
     assert body["failure"]["rule_id"] == "RECURSO_LIVRE"
     assert body["failure"]["reasons"][0]["message"].startswith("Sala A:")
+    assert body["stats"]["nodes"] == 0  # o painel do CSP também aparece quando não há plano
 
 
 def test_plano_b_scheduling_indisponivel_da_503(client, user, monkeypatch):

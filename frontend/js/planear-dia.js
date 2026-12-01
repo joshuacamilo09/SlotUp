@@ -39,13 +39,12 @@ const SUGESTOES = {
 const SUGESTOES_PADRAO = ["Reduzir a duração de uma atividade", "Mudar o horário preferido", "Escolher outro dia"];
 
 // ===== 2. LIGAÇÃO AO BACKEND =====
-// O confirmar ainda devolve uma resposta de exemplo, NO FORMATO DO CONTRATO
-// (documentacao/contrato-scheduling.md). Na tarefa "Planear o meu dia (rota)" passam a
-// chamar o booking, e o resto da tela não muda.
+// As duas chamadas vão ao booking (POST /api/reservas/planear e .../confirmar); o booking
+// fala com o scheduling (CSP). Formato no README do scheduling-service.
 //
 // planear(pedido)  pedido: { day, activities: [{ id, resource_type, people, duration_min,
 //                  preferred_start, preferred_end, covers_day }] }
-//                  devolve: { status: "OK" | "NO_SOLUTION", plan, failure }
+//                  devolve: { status: "OK" | "NO_SOLUTION", plan, failure, stats }
 // confirmar(dia, itens)  cria as reservas do plano, tudo ou nada; 409 se um horário foi ocupado
 async function planear(pedido) {
   // Os erros (422, 503 do plano B...) chegam como ApiError e o gerarPlano mostra-os num toast
@@ -85,6 +84,8 @@ const estado = {
   fase: "vazio",
   plano: null,       // resposta.plan
   falha: null,       // resposta.failure
+  stats: null,       // resposta.stats: os números da busca, para o painel "Como o CSP pensou"
+  cspAberto: false,  // o painel fica aberto entre um plano e o seguinte (útil na demo)
   criadas: [],
 };
 
@@ -221,7 +222,8 @@ function renderResultado() {
           <span class="icone" aria-hidden="true">event_available</span>
           <span class="gerar__txt">${f === "confirmando" ? "A reservar…" : "Confirmar e reservar tudo"}</span>
         </button>
-      </div>`;
+      </div>
+      ${painelCSP()}`;
   } else if (f === "sem-plano") {
     const falha = estado.falha ?? {};
     const sugestoes = SUGESTOES[falha.rule_id] ?? SUGESTOES_PADRAO;
@@ -238,7 +240,8 @@ function renderResultado() {
         ? `<ul class="plano-sugestoes">${motivos.map((m) => `<li>${esc(m.message)}</li>`).join("")}</ul>`
         : `<p class="plano-vazio__texto">${esc(falha.message ?? `Em ${dataCurta(estado.dia)}, não encontrámos recursos livres para todas as atividades.`)}</p>`}
       <p class="plano-sugestoes__titulo">Experimente</p>
-      <ul class="plano-sugestoes">${sugestoes.map((s) => `<li>${esc(s)}</li>`).join("")}</ul>`;
+      <ul class="plano-sugestoes">${sugestoes.map((s) => `<li>${esc(s)}</li>`).join("")}</ul>
+      ${painelCSP()}`;
   } else if (f === "confirmado") {
     el.className = "plano-lista";
     el.innerHTML = `
@@ -269,6 +272,43 @@ function listaItens(itens) {
         <span class="plano-item__dur">${duracaoTxt(minutos)}</span>
       </li>`;
   }).join("")}</ol>`;
+}
+
+// Painel "Como o CSP pensou": os números da busca que o scheduling devolve (stats) e o
+// custo do plano. <details> é um bloco que abre e fecha sozinho, sem JavaScript.
+function painelCSP() {
+  const s = estado.stats;
+  if (!s) return "";
+  const num = (v) => v.toLocaleString("pt-PT");   // 200000 → "200 000"
+  const temPlano = estado.fase !== "sem-plano";
+  const linhas = [
+    // [o quê, valor, explicação curta]
+    ["Combinações experimentadas", num(s.nodes), "nós da busca (backtracking)"],
+    ["Planos válidos encontrados", num(s.solutions), temPlano ? "fica o de menor custo" : "nenhum cumpre todas as regras"],
+    ["Ramos cortados", num(s.prunes), "branch and bound: não podiam dar um plano melhor"],
+    ["Tempo da busca", `${s.time_ms.toLocaleString("pt-PT", { maximumFractionDigits: 1 })} ms`, "o limite é 2 s"],
+  ];
+  if (temPlano && estado.plano?.cost != null) {
+    linhas.push(["Custo do plano", num(Math.round(estado.plano.cost * 10) / 10), "quanto menor, mais perto do que pediu"]);
+  }
+  // Uma frase a mais quando ajuda a perceber o número
+  let nota = "";
+  if (s.limit_reached) {
+    const limite = s.limit === "time" ? "de tempo" : "de combinações";
+    nota = temPlano ? `A busca parou no limite ${limite}: o plano é válido, mas pode não ser o melhor.`
+                    : `A busca parou no limite ${limite} antes de encontrar um plano.`;
+  } else if (!temPlano && s.nodes === 0) {
+    nota = "A busca nem começou: as regras eliminaram todas as opções antes (consistência de nó).";
+  }
+  return `
+    <details class="csp"${estado.cspAberto ? " open" : ""}>
+      <summary class="csp__titulo"><span class="icone" aria-hidden="true">psychology</span>Como o CSP pensou</summary>
+      <dl class="csp__lista">
+        ${linhas.map(([oque, valor, explica]) => `
+          <div class="csp__linha"><dt>${oque}<small>${explica}</small></dt><dd>${valor}</dd></div>`).join("")}
+      </dl>
+      ${nota ? `<p class="csp__nota">${nota}</p>` : ""}
+    </details>`;
 }
 
 // O nome que o booking dá à categoria ("Coworking"); aqui só temos o id curto
@@ -338,11 +378,18 @@ document.querySelector("main").addEventListener("click", async (e) => {
 
 document.getElementById("gerar-plano").addEventListener("click", gerarPlano);
 
+// Lembra se o painel do CSP está aberto. O evento "toggle" não sobe pela página,
+// por isso escutamos na fase de captura (o true no fim).
+document.addEventListener("toggle", (e) => {
+  if (e.target.classList?.contains("csp")) estado.cspAberto = e.target.open;
+}, true);
+
 async function gerarPlano() {
   estado.fase = "carregando";
   render();
   try {
     const resposta = await planear(montarPedido());
+    estado.stats = resposta.stats ?? null;   // vem nos dois casos: com e sem plano
     if (resposta.status === "OK") {
       estado.plano = resposta.plan;
       estado.fase = "plano";
