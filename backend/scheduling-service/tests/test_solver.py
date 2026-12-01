@@ -477,3 +477,25 @@ def test_ordem_do_pedido_nao_muda_o_plano(semente):
         solucao, custo, _ = resolver(problema)
         resultados.append((custo, sorted(map(str, formatar_solucao(problema, solucao))) if solucao else None))
     assert resultados[0] == resultados[1]
+
+# ---------------------------------------------------------------- porquê este plano
+def test_plano_explica_cada_item(cliente, dados):
+    plano = cliente.post("/api/scheduling/plan", json=dados).json()["plan"]
+    itens = {i["activity_id"]: i for i in plano["items"]}
+    # A vaga não tem janela; as outras dizem quantos minutos ficaram fora dela
+    assert itens["estacionamento"]["minutes_outside_window"] is None
+    assert all(itens[a]["minutes_outside_window"] >= 0 for a in ("trabalho", "reuniao", "padel"))
+    # A sala grande está ocupada às 14:00: a reunião ficou fora da hora pedida
+    assert itens["reuniao"]["minutes_outside_window"] > 0
+    # Só o trabalho tem favorito (mesa-02); nas outras não há favorito
+    assert itens["trabalho"]["is_favorite"] == (itens["trabalho"]["resource_id"] == "mesa-02")
+    assert itens["reuniao"]["is_favorite"] is None
+    assert plano["idle_min"] >= 0
+
+
+def test_explicacao_bate_com_o_custo(cliente, dados):
+    # O custo do plano é exatamente F1 + F3 (30 por favorito perdido) + F2 (0,1 por minuto parado)
+    plano = cliente.post("/api/scheduling/plan", json=dados).json()["plan"]
+    f1 = sum(i["minutes_outside_window"] or 0 for i in plano["items"])
+    f3 = 30 * sum(i["is_favorite"] is False for i in plano["items"])   # True conta como 1
+    assert plano["cost"] == pytest.approx(f1 + f3 + 0.1 * plano["idle_min"])

@@ -356,11 +356,14 @@ class PlanoItem(BaseModel):
     resource_name: str
     start: str  # "HH:MM", hora local do complexo
     end: str
+    minutes_outside_window: int | None = None  # F1: minutos fora da janela preferida
+    is_favorite: bool | None = None            # F3: é o recurso habitual do usuário?
 
 
 class PlanoSolucao(BaseModel):
     cost: float
     items: list[PlanoItem]
+    idle_min: int | None = None  # F2: minutos livres entre atividades
 
 class PlanoMotivo(BaseModel):
     rule_id: str

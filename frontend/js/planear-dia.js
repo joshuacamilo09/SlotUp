@@ -215,6 +215,7 @@ function renderResultado() {
     el.innerHTML = `
       <p class="plano-resumo"><span class="icone" aria-hidden="true">check_circle</span>Sem sobreposições · só recursos livres</p>
       ${listaItens(estado.plano.items)}
+      ${estado.plano.idle_min > 0 ? `<p class="plano-nota"><span class="icone" aria-hidden="true">hourglass_empty</span>${duracaoTxt(estado.plano.idle_min)} livres entre atividades (o CSP tenta encurtar este tempo).</p>` : ""}
       <p class="plano-nota"><span class="icone" aria-hidden="true">info</span>O plano só usa recursos livres, sem fila de espera.</p>
       <div class="plano-acoes">
         <button class="plano-secundario" type="button" data-acao="alterar">Alterar o pedido</button>
@@ -254,6 +255,27 @@ function renderResultado() {
   }
 }
 
+// Porquê este horário: frases curtas a partir das partes do custo que o CSP devolve em cada item
+// (minutes_outside_window = F1, is_favorite = F3). Cada frase: [tipo, texto]
+const ICONE_PORQUE = { ok: "check_circle", aviso: "schedule", info: "swap_horiz" };
+function porqueItem(item, a) {
+  const frases = [];
+  const turno = TURNOS[a.turno]?.texto.toLowerCase();   // "manhã" ou "tarde"
+  if (a.categoria === "estacionamento") {
+    frases.push(["ok", "Cobre da primeira à última atividade"]);
+  } else if (item.minutes_outside_window != null) {   // != null: nem null nem undefined
+    const fora = item.minutes_outside_window;
+    if (fora === 0) frases.push(["ok", a.turno === "hora" ? "Na hora que pediu" : `Dentro da ${turno}, como pediu`]);
+    else if (a.turno === "hora") {
+      const lado = paraMinutos(item.start) < a.inicio ? "antes" : "depois";
+      frases.push(["aviso", `${duracaoTxt(fora)} ${lado} da hora pedida`]);
+    } else frases.push(["aviso", `${duracaoTxt(fora)} fora da ${turno}`]);
+  }
+  if (item.is_favorite === true) frases.push(["ok", "O seu recurso habitual"]);
+  else if (item.is_favorite === false) frases.push(["info", "Não é o seu recurso habitual"]);
+  return frases;
+}
+
 // Lista dos itens do plano (itens no formato do contrato: activity_id, resource_name, start, end)
 function listaItens(itens) {
   const porId = Object.fromEntries(estado.atividades.map((a) => [a.id, a]));   // id → atividade
@@ -261,6 +283,7 @@ function listaItens(itens) {
   return `<ol class="plano-itens">${ordenados.map((item) => {
     const a = porId[item.activity_id];
     const minutos = paraMinutos(item.end) - paraMinutos(item.start);
+    const frases = porqueItem(item, a);
     return `
       <li class="plano-item cat--${a.categoria}">
         <span class="plano-item__hora">${item.start.slice(0, 5)}–${item.end.slice(0, 5)}</span>
@@ -268,6 +291,8 @@ function listaItens(itens) {
         <div>
           <p class="plano-item__nome">${esc(item.resource_name)}</p>
           <p class="plano-item__meta">${esc(textoTipo(a.categoria, a.tipo))}${TIPOS_COM_PESSOAS.includes(a.tipo) && a.pessoas > 1 ? ` · ${a.pessoas} pessoas` : ""}</p>
+          ${frases.length ? `<p class="plano-item__porque">${frases.map(([tipo, texto]) =>
+            `<span class="porque porque--${tipo}"><span class="icone" aria-hidden="true">${ICONE_PORQUE[tipo]}</span>${esc(texto)}</span>`).join("")}</p>` : ""}
         </div>
         <span class="plano-item__dur">${duracaoTxt(minutos)}</span>
       </li>`;

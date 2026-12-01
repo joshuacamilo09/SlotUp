@@ -131,12 +131,14 @@ def test_devolve_o_plano_com_custo_e_estatisticas(client, user, scheduling):
     scheduling["resposta"] = {
         "status": "OK", "mode": "plan", "alternatives": None, "failure": None, "stats": SEM_SOLUCAO["stats"],
         "plan": {"cost": 12.5, "items": [{"activity_id": "a1", "resource_id": rid, "resource_name": "Sala A",
-                                          "start": "09:00", "end": "10:00"}]},
+                                          "start": "09:00", "end": "10:00", "minutes_outside_window": 75, "is_favorite": True}]},
     }
     body = planear(client, user, sala()).json()
     assert body["plan"]["cost"] == 12.5
     assert body["stats"] == {**SEM_SOLUCAO["stats"], "limit": None}  # o "limit" vem com o padrão
     assert "mode" not in body and "alternatives" not in body  # o resto continua cortado
+    assert body["plan"]["items"][0]["minutes_outside_window"] == 75
+    assert body["plan"]["items"][0]["is_favorite"] is True
 
 
 def test_sem_solucao_devolve_o_motivo(client, user, scheduling):

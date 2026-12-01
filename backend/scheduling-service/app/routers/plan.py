@@ -3,7 +3,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Body, HTTPException
 
-from app.csp.custo import custo_valor, melhores_opcoes
+from app.csp.custo import custo_valor, explicar_item, melhores_opcoes, minutos_ociosos
 from app.csp.diagnostico import diagnosticar
 from app.csp.modelo import montar_problema, para_hhmm
 from app.csp.solver import Estatisticas, formatar_solucao, resolver
@@ -46,10 +46,12 @@ def planear(body: Annotated[PlanIn, Body(openapi_examples=EXEMPLOS_PLAN)]) -> Pl
         return PlanOut(status="NO_SOLUTION", mode=body.mode, plan=None, alternatives=None,
                        failure=Failure(**diagnosticar(problema, stats)), stats=estatisticas)
     nomes = {r.id: r.name for r in body.resources}
+    # Cada item leva também as partes do seu custo (F1 e F3): a tela explica porquê aquele horário
     itens = [PlanItem(activity_id=i["activity_id"], resource_id=i["resource_id"], resource_name=nomes[i["resource_id"]],
-                      start=i["start"], end=i["end"]) for i in formatar_solucao(problema, solucao)]
-    return PlanOut(status="OK", mode=body.mode, plan=Solution(cost=custo, items=itens),
-                   alternatives=None, failure=None, stats=estatisticas)
+                      start=i["start"], end=i["end"], **explicar_item(problema, i["activity_id"], solucao[i["activity_id"]]))
+             for i in formatar_solucao(problema, solucao)]
+    plano = Solution(cost=custo, items=itens, idle_min=minutos_ociosos(solucao))  # idle_min: o F2 em minutos
+    return PlanOut(status="OK", mode=body.mode, plan=plano, alternatives=None, failure=None, stats=estatisticas)
 
 
 def _sugerir(body: PlanIn, problema) -> PlanOut:

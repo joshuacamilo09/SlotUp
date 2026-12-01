@@ -143,12 +143,16 @@ class PlanItem(BaseModel):
     resource_name: str
     start: str
     end: str
+    # Porquê este horário (só no modo plan): as partes do custo deste item
+    minutes_outside_window: int | None = Field(default=None, description="F1: minutos fora da janela preferida (0 = dentro). None na vaga.")
+    is_favorite: bool | None = Field(default=None, description="F3: é o recurso favorito? None quando o usuário não tem favorito deste tipo.")
 
 class Solution(BaseModel):
     """Um plano. cost = custo total (F1 + F2 + F3): quanto menor, mais perto do pedido."""
 
     cost: float
     items: list[PlanItem]
+    idle_min: int | None = Field(default=None, description="F2: minutos parados entre atividades (só no modo plan).")
 
 FailureCode = Literal["NO_RESOURCE", "NO_CAPACITY", "NO_FREE_SLOT", "CONFLICT", "PARKING_NOT_COVERED", "LIMIT_REACHED"]
 
