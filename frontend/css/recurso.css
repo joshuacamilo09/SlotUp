@@ -399,7 +399,7 @@
   font-weight: 800;
 }
 .sugestoes-titulo .material-symbols-rounded { font-size: 20px; color: var(--cor-primaria); }
-.sugestoes-lista { display: flex; flex-direction: column; gap: 8px; }
+.sugestoes-lista { display: flex; flex-direction: column; gap: 8px; } 
 .sugestao {
   display: flex;
   align-items: center;
@@ -437,6 +437,11 @@
 }
 .caixa-fila[hidden] { display: none; }
 #bloco-sugestoes[hidden] { display: none; }
+
+/* O radio de cada sugestão fica escondido (o destaque é o .ativa), mas o foco do teclado aparece */
+.sugestao { position: relative; }
+.sugestao input { position: absolute; opacity: 0; pointer-events: none; }
+.sugestao:has(input:focus-visible) { outline: 2px solid var(--cor-primaria); outline-offset: 2px; }
 
 /* ---------- Ecrã estreito ---------- */
 @media (max-width: 860px) {

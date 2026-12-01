@@ -23,6 +23,8 @@ let todasMinhas = [];  // as minhas reservas neste recurso (todas as datas), com
 let todaFila = [];     // os meus pedidos na fila deste recurso (todas as datas)
 let pedidoAtual = 0;   // para ignorar respostas antigas quando se troca de dia depressa
 let aEnviar = false;   // enquanto espera a resposta de "Reservar": botão desativado
+let aProcurar = false; // enquanto pede as alternativas ao backend: botão desativado
+let sugestoes = [];    // as alternativas do CSP para o horário ocupado (ver "Janela ... ocupado")
 
 // ---------------------------------------------------------------------
 // Constantes e regras de horário (iguais às do backend)
@@ -387,8 +389,9 @@ function desenharPainel() {
 
   // O botão principal muda conforme o estado
   const intervalo = paraHora(estado.inicio) + "–" + paraHora(estado.fim);
-  el.botaoPrincipal.disabled = aEnviar || tipo === "passado" || tipo === "fechado";
+  el.botaoPrincipal.disabled = aEnviar || aProcurar || tipo === "passado" || tipo === "fechado";
   if (aEnviar) el.botaoPrincipal.textContent = "A reservar…";
+  else if (aProcurar) el.botaoPrincipal.textContent = "A procurar alternativas…";
   else if (tipo === "livre") el.botaoPrincipal.textContent = "Reservar " + intervalo;
   else if (tipo === "ocupado" || tipo === "fila") el.botaoPrincipal.textContent = "Ver alternativas";
   else if (tipo === "minha") el.botaoPrincipal.textContent = "Ver as minhas reservas";
@@ -510,18 +513,110 @@ function abrirConfirmacao(reserva) {
 }
 
 // ---------------------------------------------------------------------
-// Janela "Este horário já está ocupado"
-// As sugestões vêm do CSP (scheduling), na 3.ª entrega: por agora ficam escondidas.
+// Janela "Este horário já está ocupado", com as sugestões do CSP
+// O backend não tem uma rota só para sugestões: elas vêm no 409 do POST /reservas
+// (o booking pede-as ao scheduling, no modo "suggest"). Por isso "Ver alternativas"
+// tenta reservar o horário: se continuar ocupado, o 409 traz as sugestões; se entretanto
+// ficou livre, fica reservado, que era o que o usuário queria.
 // ---------------------------------------------------------------------
 el.blocoSugestoes.hidden = true;
 el.botaoSugestao.hidden = true;
 
-function abrirConflito() {
+// "este recurso · 45min depois" ou "outro recurso do mesmo tipo · mesma hora"
+function textoDiferenca(s) {
+  const d = s.ini - estado.inicio;   // minutos de diferença para o que pediu
+  const quando = d === 0 ? "mesma hora" : `${duracaoTexto(Math.abs(d))} ${d > 0 ? "depois" : "antes"}`;
+  const onde = s.resource_id === dados.recurso.id ? "este recurso" : "outro recurso do mesmo tipo";
+  return `${onde} · ${quando}`;
+}
+
+// Uma opção por sugestão, da melhor para a pior (a ordem do CSP); a 1.ª vem marcada.
+// Usa os estilos .sugestao do recurso.css (os do mockup); o radio fica escondido,
+// mas continua lá para o teclado e os leitores de ecrã.
+function desenharSugestoes() {
+  const ha = sugestoes.length > 0;
+  el.blocoSugestoes.hidden = !ha;   // plano B: sem sugestões (scheduling em baixo), fica só a fila
+  el.botaoSugestao.hidden = !ha;
+  $("sugestoes-lista").innerHTML = sugestoes.map((s, i) => `
+    <label class="sugestao${i === 0 ? " ativa" : ""}">
+      <input type="radio" name="sugestao" value="${i}"${i === 0 ? " checked" : ""}>
+      <span>
+        <span class="sugestao-nome">${esc(s.resource_name)}${i === 0 ? ' <span class="sugestao-tag">· Melhor opção</span>' : ""}</span>
+        <span class="sugestao-sub">${textoDiferenca(s)}</span>
+      </span>
+      <span class="sugestao-hora">${paraHora(s.ini)}–${paraHora(s.fim)}</span>
+    </label>`).join("");
+  atualizarBotaoSugestao();
+}
+
+// O botão diz o que vai reservar: "Reservar 14:45 · Mesa 2"
+function atualizarBotaoSugestao() {
+  const s = sugestaoMarcada();
+  if (s) el.botaoSugestao.textContent = `Reservar ${paraHora(s.ini)} · ${s.resource_name}`;
+}
+function sugestaoMarcada() {
+  const marcada = document.querySelector('input[name="sugestao"]:checked');
+  return marcada ? sugestoes[Number(marcada.value)] : null;
+}
+// Marcar outra sugestão: muda o destaque (.ativa) e o texto do botão
+$("sugestoes-lista").addEventListener("change", () => {
+  document.querySelectorAll("#sugestoes-lista .sugestao").forEach((item) => {
+    item.classList.toggle("ativa", item.querySelector("input").checked);
+  });
+  atualizarBotaoSugestao();
+});
+
+async function abrirConflito() {
+  aProcurar = true;
+  desenharPainel();
+  sugestoes = [];
+  try {
+    const reserva = await api.createReservation(dados.recurso.id, paraApi(estado.inicio), paraApi(estado.fim));
+    // Chegou aqui = o horário ficou livre entretanto e já está reservado
+    aProcurar = false;
+    await carregarMeus();
+    await carregarDia();
+    abrirConfirmacao(reserva);
+    return;
+  } catch (err) {
+    aProcurar = false;
+    desenharPainel();
+    if (err.status !== 409) {
+      toast(err.message, true);   // ex.: 422 (regra do recurso) ou 503
+      return;
+    }
+    // err.data é o corpo do 409: { detail, alternatives: [{ resource_id, resource_name, start_at, end_at }] }
+    // emMinutos junta ini/fim em minutos deste dia, como no resto da tela
+    sugestoes = (err.data?.alternatives ?? []).map((s) => ({ ...s, ...emMinutos(s.start_at, s.end_at) }));
+  }
   const intervalo = paraHora(estado.inicio) + "–" + paraHora(estado.fim);
   $("conflito-sub").textContent = dados.recurso.name + " · " + textoDia(estado.dia) + " · " + intervalo;
   el.caixaFila.hidden = calcularEstado() === "fila"; // já está na fila: não mostra outra vez
+  desenharSugestoes();
   abrirModal(el.modalConflito);
 }
+
+// "Reservar sugestão": a reserva normal, com o recurso e o horário da sugestão marcada
+el.botaoSugestao.addEventListener("click", async () => {
+  const s = sugestaoMarcada();
+  if (!s) return;
+  el.botaoSugestao.disabled = true;
+  try {
+    // start_at e end_at já vêm com fuso, no formato que a API aceita
+    const reserva = await api.createReservation(s.resource_id, s.start_at, s.end_at);
+    await carregarMeus();
+    await carregarDia();
+    abrirConfirmacao(reserva);
+  } catch (err) {
+    toast(err.message, true);   // ex.: 409 se alguém reservou a sugestão entretanto
+    if (err.status === 409) {
+      fecharModal();
+      carregarDia();
+    }
+  } finally {
+    el.botaoSugestao.disabled = false;
+  }
+});
 
 // "Entrar na fila": POST /fila com o mesmo horário
 el.botaoFila.addEventListener("click", async () => {
