@@ -77,8 +77,19 @@ done
 echo
 kubectl get pods -n "$NS" -o wide
 echo
-echo "== Monitorização (Prometheus)"
+echo "== Monitorização (Prometheus e Grafana)"
+kubectl create namespace monitoring --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+# Senha do admin do Grafana: vem do .env, como as outras senhas (nunca escrita num YAML)
+GRAFANA_ADMIN_PASSWORD=$(grep -E '^GRAFANA_ADMIN_PASSWORD=' ../docker/.env | cut -d= -f2-)
+if [ -z "$GRAFANA_ADMIN_PASSWORD" ]; then
+  echo "Falta GRAFANA_ADMIN_PASSWORD no infra/docker/.env"
+  exit 1
+fi
+kubectl create secret generic grafana-admin -n monitoring \
+  --from-literal=password="$GRAFANA_ADMIN_PASSWORD" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
 kubectl apply -f monitorizacao.yaml
 kubectl rollout status deployment/prometheus -n monitoring --timeout=180s
+kubectl rollout status deployment/grafana -n monitoring --timeout=180s
+echo "Painel (Grafana): kubectl -n monitoring port-forward svc/grafana 3000:3000  e abrir http://localhost:3000"
 echo "SlotUp no ar: https://localhost:8443"
 echo "Emails (Mailpit): kubectl -n $NS port-forward svc/mailpit 8026:8025  e abrir http://localhost:8026"
