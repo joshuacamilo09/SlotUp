@@ -8,7 +8,9 @@ from app.config import get_settings
 from app.routers import availability, categories, health, planner, reservations, resources, session_check, waitlist
 from app.scheduling_client import SchedulingIndisponivel
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+from app.request_id import configurar_logs, middleware_request_id, request_id_var  # noqa: E402
+
+configurar_logs()
 log = logging.getLogger("booking")
 
 app = FastAPI(title="SlotUp · booking-service")
@@ -20,6 +22,8 @@ app.include_router(reservations.router)
 app.include_router(waitlist.router)
 app.include_router(session_check.router)
 app.include_router(planner.router)
+# O código do pedido, a linha de log de cada pedido e os erros inesperados (app/request_id.py)
+app.middleware("http")(middleware_request_id)
 
 @app.middleware("http")
 async def served_by_header(request: Request, call_next):
@@ -45,7 +49,7 @@ async def database_unavailable(_: Request, exc: Exception) -> JSONResponse:
     log.error("base_de_dados_indisponivel erro=%s", exc.__class__.__name__)
     return JSONResponse(
         status_code=503,
-        content={"detail": "Base de dados temporariamente indisponível"},
+        content={"detail": "Base de dados temporariamente indisponível", "request_id": request_id_var.get()},
         headers={"Retry-After": "5"},
     )
 

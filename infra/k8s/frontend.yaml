@@ -20,9 +20,9 @@ data:
     resolver ${NGINX_LOCAL_RESOLVERS} valid=5s ipv6=off;
 
     # Log com o caminho de cada pedido: que réplica tentou, o que respondeu e quanto demorou
-    log_format failover '$remote_addr "$request" $status '
-                        'upstream=$upstream_addr upstream_status=$upstream_status '
-                        'tempo=$upstream_response_time';
+    log_format failover 'req=$request_id $remote_addr "$request" $status '
+                    'upstream=$upstream_addr upstream_status=$upstream_status '
+                    'tempo=$upstream_response_time';
 
     # ---- Auth: as 2 réplicas, à vez ----
     # O Service "auth" é headless: o nome devolve o IP de cada réplica pronta.
@@ -93,12 +93,13 @@ data:
         proxy_set_header X-Real-IP         $remote_addr;
         proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Request-ID      $request_id;
 
         # As duas réplicas em baixo: 503 com um JSON igual aos erros da API
         error_page 502 504 =503 @api_indisponivel;
         location @api_indisponivel {
             default_type application/json;
-            return 503 '{"detail":"Serviço temporariamente indisponível. Tente daqui a pouco."}';
+            return 503 '{"detail":"Serviço temporariamente indisponível. Tente daqui a pouco.","request_id":"$request_id"}';
         }
 
         location / {

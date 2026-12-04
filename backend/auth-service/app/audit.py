@@ -13,6 +13,7 @@ from fastapi import Request
 from sqlalchemy.orm import Session
 
 from app.models import SecurityEvent
+from app.request_id import request_id_var
 
 log = logging.getLogger("auth.auditoria")
 
@@ -44,7 +45,7 @@ def _origem(request: Request | None) -> dict:
     return {
         "ip": ip,
         "user_agent": agente[:300] if agente else None,  # corta: um cabeçalho gigante não enche a tabela
-        "request_id": request.headers.get("x-request-id"),
+        "request_id": None if request_id_var.get() == "-" else request_id_var.get(),
     }
 
 

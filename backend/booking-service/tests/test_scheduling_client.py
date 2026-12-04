@@ -13,14 +13,14 @@ PEDIDO = {"mode": "plan", "day": "2026-12-10", "activities": [], "resources": []
 
 def responde(status: int, corpo: dict | None = None):
     """Um httpx.post falso que devolve sempre a mesma resposta."""
-    def falso(url, json, timeout):
+    def falso(url, json, timeout, headers=None):
         return httpx.Response(status, json=corpo or {}, request=httpx.Request("POST", url))
     return falso
 
 
 def falha(erro: type[httpx.HTTPError]):
     """Um httpx.post falso que levanta sempre o mesmo erro de rede."""
-    def falso(url, json, timeout):
+    def falso(url, json, timeout, headers=None):
         raise erro("simulado", request=httpx.Request("POST", url))
     return falso
 
@@ -41,8 +41,8 @@ def test_sem_solucao_nao_e_erro(monkeypatch):
 def test_chama_o_endereco_e_o_timeout_certos(monkeypatch):
     chamada = {}
 
-    def falso(url, json, timeout):
-        chamada.update(url=url, json=json, timeout=timeout)  # guarda o que recebeu
+    def falso(url, json, timeout, headers=None):
+        chamada.update(url=url, json=json, timeout=timeout, headers=headers)  # guarda o que recebeu
         return httpx.Response(200, json={}, request=httpx.Request("POST", url))
 
     monkeypatch.setattr(scheduling_client.httpx, "post", falso)
@@ -50,7 +50,8 @@ def test_chama_o_endereco_e_o_timeout_certos(monkeypatch):
     assert chamada["url"].endswith("/api/scheduling/plan")
     assert chamada["json"] == PEDIDO
     assert chamada["timeout"].connect == 0.5 and chamada["timeout"].read == 3.0
-
+    # O código do pedido segue para o scheduling, para os logs dos dois serviços se ligarem
+    assert "X-Request-ID" in chamada["headers"]
 
 @pytest.mark.parametrize("erro", [httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout])
 def test_plano_b_quando_o_scheduling_nao_responde(monkeypatch, erro):

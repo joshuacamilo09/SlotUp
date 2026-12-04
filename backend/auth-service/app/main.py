@@ -14,7 +14,9 @@ from app.models import User
 from app.routers import auth, health, users
 from app.security import check_totp_key, hash_password
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+from app.request_id import configurar_logs, middleware_request_id, request_id_var  # noqa: E402
+
+configurar_logs()
 log = logging.getLogger("auth")
 
 
@@ -67,6 +69,8 @@ app = FastAPI(title="SlotUp · auth-service", lifespan=lifespan)
 app.include_router(health.router)
 app.include_router(auth.router)
 app.include_router(users.router)
+# O código do pedido, a linha de log de cada pedido e os erros inesperados (app/request_id.py)
+app.middleware("http")(middleware_request_id)
 
 @app.middleware("http")
 async def served_by_header(request: Request, call_next):
@@ -93,6 +97,6 @@ async def database_unavailable(_: Request, exc: Exception) -> JSONResponse:
     log.error("base_de_dados_indisponivel erro=%s", exc.__class__.__name__)
     return JSONResponse(
         status_code=503,
-        content={"detail": "Base de dados temporariamente indisponível"},
+        content={"detail": "Base de dados temporariamente indisponível", "request_id": request_id_var.get()},
         headers={"Retry-After": "5"},
     )

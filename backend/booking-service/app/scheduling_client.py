@@ -16,6 +16,7 @@ import logging
 import httpx
 
 from app.config import get_settings
+from app.request_id import request_id_var
 
 log = logging.getLogger("booking.scheduling")
 
@@ -33,7 +34,7 @@ def _chamar(caminho: str, pedido: dict) -> dict:
     """POST ao scheduling. Devolve o JSON da resposta (o PlanOut do contrato)."""
     url = f"{get_settings().scheduling_url}{caminho}"
     try:
-        resposta = httpx.post(url, json=pedido, timeout=TIMEOUT)
+        resposta = httpx.post(url, json=pedido, timeout=TIMEOUT, headers={"X-Request-ID": request_id_var.get()})
     except httpx.HTTPError as exc:
         # HTTPError cobre timeout, ligação recusada, nome não encontrado (DNS)...
         log.warning("scheduling_indisponivel caminho=%s erro=%s", caminho, exc.__class__.__name__)

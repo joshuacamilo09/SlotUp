@@ -8,12 +8,13 @@ const CONFIG = {
   API_BASE: "/api",   // mesmo endereço do site (via Nginx): não precisa de CORS
 };
 
-// Erro que guarda o código HTTP, para as telas reagirem (401, 409, 429...)
+// Erro que guarda o código HTTP e o código do pedido, para as telas reagirem (401, 409, 429...)
 class ApiError extends Error {
-  constructor(status, message, data) {
+  constructor(status, message, data, requestId) {
     super(message);
     this.status = status;
     this.data = data;
+    this.requestId = requestId;   // o X-Request-ID: o suporte usa-o para encontrar o pedido nos logs
   }
 }
 
@@ -79,7 +80,12 @@ async function request(method, path, body, tokenTemporario, manterSessao = false
     throw new ApiError(401, "Sessão expirada.");
   }
   if (!res.ok) {
-    throw new ApiError(res.status, parseDetail(data) || "Erro " + res.status, data);
+    // O código do pedido vem no cabeçalho (do serviço) ou no corpo (quando é o Nginx a responder)
+    const requestId = res.headers.get("X-Request-ID") || (data && data.request_id) || null;
+    let mensagem = parseDetail(data) || "Erro " + res.status;
+    // Erros do servidor: mostra os primeiros 8 caracteres do código, para o utilizador o dar ao suporte
+    if (res.status >= 500 && requestId) mensagem += ` (código: ${requestId.slice(0, 8)})`;
+    throw new ApiError(res.status, mensagem, data, requestId);
   }
   return data;
 }
