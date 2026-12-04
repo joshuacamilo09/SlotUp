@@ -2,7 +2,7 @@ import logging
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -13,6 +13,8 @@ from app.dependencies import require_admin
 from app.models import PasswordResetToken, User
 from app.schemas import PasswordResetTokenOut, RoleIn, UserOut
 from app.security import hash_reset_token, new_reset_token
+from app import audit
+from app.audit import registar_evento
 
 log = logging.getLogger("auth.security")
 router = APIRouter(prefix="/api/auth/users", tags=["admin"])
@@ -32,6 +34,7 @@ def list_users(_: User = Depends(require_admin), db: Session = Depends(get_db)) 
 
 @router.patch("/{user_id}/role", response_model=UserOut)
 def change_role(
+    request: Request,
     user_id: uuid.UUID,
     body: RoleIn,
     admin: User = Depends(require_admin),
@@ -41,7 +44,10 @@ def change_role(
         # Evita ficar sem nenhum administrador por engano
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Não pode alterar o seu próprio papel")
     user = _get_or_404(db, user_id)
+    papel_antigo = user.role
     user.role = body.role
+    registar_evento(db, request, audit.ROLE_CHANGED, user_id=user.id, user_email=user.email,
+                    actor_id=admin.id, papel_antigo=papel_antigo, papel_novo=body.role)
     db.commit()
     log.info("papel_alterado admin_id=%s user_id=%s novo_papel=%s", admin.id, user.id, body.role)
     return user
@@ -49,6 +55,7 @@ def change_role(
 
 @router.post("/{user_id}/2fa/reset", status_code=status.HTTP_204_NO_CONTENT)
 def reset_2fa(
+    request: Request,
     user_id: uuid.UUID,
     admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
@@ -77,6 +84,7 @@ def reset_2fa(
             session_version=User.session_version + 1,
         )
     )
+    registar_evento(db, request, audit.TWO_FA_RESET, user_id=user.id, user_email=user.email, actor_id=admin.id)
     db.commit()
     log.info("2fa_reposto admin_id=%s user_id=%s", admin.id, user.id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -85,6 +93,7 @@ def reset_2fa(
 
 @router.post("/{user_id}/password/reset", response_model=PasswordResetTokenOut, status_code=status.HTTP_201_CREATED)
 def create_password_reset(
+    request: Request,
     user_id: uuid.UUID,
     response: Response,
     admin: User = Depends(require_admin),
@@ -108,6 +117,8 @@ def create_password_reset(
     db.add(PasswordResetToken(
         user_id=user.id, token_hash=hash_reset_token(token), created_by=admin.id, expires_at=expires_at
     ))
+    registar_evento(db, request, audit.PASSWORD_RESET_REQUESTED, user_id=user.id, user_email=user.email,
+                    actor_id=admin.id, expira=expires_at.isoformat())
     try:
         db.commit()
     except IntegrityError:
