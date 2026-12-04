@@ -77,5 +77,8 @@ done
 echo
 kubectl get pods -n "$NS" -o wide
 echo
+echo "== Monitorização (Prometheus)"
+kubectl apply -f monitorizacao.yaml
+kubectl rollout status deployment/prometheus -n monitoring --timeout=180s
 echo "SlotUp no ar: https://localhost:8443"
 echo "Emails (Mailpit): kubectl -n $NS port-forward svc/mailpit 8026:8025  e abrir http://localhost:8026"

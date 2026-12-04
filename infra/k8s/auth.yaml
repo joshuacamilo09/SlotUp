@@ -23,6 +23,11 @@ spec:
     metadata:
       labels:
         app: auth
+      # O Prometheus (monitorizacao.yaml) recolhe as métricas dos pods com estas anotações
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8001"
+        prometheus.io/path: "/metrics"
     spec:
       # Os serviços não falam com a API do Kubernetes: sem token montado. Também evita
       # o conflito com a pasta /run/secrets, onde montamos as chaves (como no Docker).
@@ -44,7 +49,7 @@ spec:
               topologyKey: kubernetes.io/hostname
       containers:
         - name: auth
-          image: ghcr.io/joshuacamilo09/slotup-auth:dev-sprint8
+          image: ghcr.io/joshuacamilo09/slotup-auth:dev-sprint9
           imagePullPolicy: Always # vai sempre buscar a versão mais recente da tag
           ports:
             - name: http

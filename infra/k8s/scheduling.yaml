@@ -24,6 +24,11 @@ spec:
     metadata:
       labels:
         app: scheduling
+      # O Prometheus (monitorizacao.yaml) recolhe as métricas dos pods com estas anotações
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8003"
+        prometheus.io/path: "/metrics"
     spec:
       automountServiceAccountToken: false
       # Sem as variáveis automáticas dos Services (ex.: SCHEDULING_PORT=tcp://...), que
@@ -43,7 +48,7 @@ spec:
               topologyKey: kubernetes.io/hostname
       containers:
         - name: scheduling
-          image: ghcr.io/joshuacamilo09/slotup-scheduling:dev-sprint8
+          image: ghcr.io/joshuacamilo09/slotup-scheduling:dev-sprint9
           imagePullPolicy: Always
           ports:
             - name: http
