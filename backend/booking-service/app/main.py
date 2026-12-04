@@ -3,6 +3,8 @@ import logging
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import InterfaceError, OperationalError
+from fastapi.responses import Response
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
 from app.config import get_settings
 from app.routers import availability, categories, health, planner, reservations, resources, session_check, waitlist
@@ -22,6 +24,11 @@ app.include_router(reservations.router)
 app.include_router(waitlist.router)
 app.include_router(session_check.router)
 app.include_router(planner.router)
+@app.get("/metrics", include_in_schema=False)
+def metrics() -> Response:
+    """Métricas para o Prometheus (formato de texto dele). Não passa pelo Nginx:
+    só o Prometheus, dentro do cluster, lhe chega."""
+    return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 # O código do pedido, a linha de log de cada pedido e os erros inesperados (app/request_id.py)
 app.middleware("http")(middleware_request_id)
 

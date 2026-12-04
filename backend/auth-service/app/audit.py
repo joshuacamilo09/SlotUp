@@ -11,11 +11,17 @@ import uuid
 
 from fastapi import Request
 from sqlalchemy.orm import Session
+from prometheus_client import Counter
 
 from app.models import SecurityEvent
 from app.request_id import request_id_var
 
 log = logging.getLogger("auth.auditoria")
+
+# Métrica: quantos eventos de cada tipo. Um pico de LOGIN_FAILED no Grafana é o sinal de um
+# ataque de força bruta; a tabela de auditoria diz depois que contas e de que IPs.
+# Conta a tentativa: se a transação for desfeita depois, o contador não volta atrás.
+EVENTOS = Counter("slotup_eventos_seguranca_total", "Eventos de segurança registados na auditoria", ["event"])
 
 # Os tipos de evento. Constantes, para um erro de escrita dar erro no Python, e não
 # um evento com um nome diferente na tabela.
@@ -69,4 +75,5 @@ def registar_evento(
         event=event, user_id=user_id, user_email=user_email, actor_id=actor_id,
         details=details, **_origem(request),
     ))
+    EVENTOS.labels(event=event).inc()
     log.info("auditoria evento=%s user_id=%s actor_id=%s", event, user_id, actor_id)

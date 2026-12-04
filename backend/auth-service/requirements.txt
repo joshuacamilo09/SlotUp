@@ -1,5 +1,8 @@
 # Servidor web e API
 fastapi==0.143.3
+# Pedido pelo FastAPI, que não fixa a versão. A 1.46.0 é incompatível com o
+# fastapi 0.143.3 (o arranque falha com "get_logger() takes 1 positional argument").
+opentelemetry-api==1.45.1
 uvicorn[standard]==0.54.0
 
 # Base de dados: ORM, driver do PostgreSQL e migrações
@@ -17,3 +20,7 @@ argon2-cffi==25.1.0
 PyJWT[crypto]==2.15.1
 pyotp==2.10.0
 cryptography==50.0.2
+
+# Métricas para o Prometheus (o /metrics). Sem o prometheus-fastapi-instrumentator:
+# a versão 7.1.0 é incompatível com o fastapi 0.143 (as rotas incluídas não têm "path")
+prometheus-client==0.26.0
