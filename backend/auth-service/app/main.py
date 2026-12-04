@@ -11,7 +11,7 @@ from sqlalchemy.exc import InterfaceError, OperationalError
 from app.config import get_settings
 from app.database import SessionLocal
 from app.models import User
-from app.routers import auth, health, users
+from app.routers import auditoria, auth, health, users
 from app.security import check_totp_key, hash_password
 
 from app.request_id import configurar_logs, middleware_request_id, request_id_var  # noqa: E402
@@ -69,6 +69,7 @@ app = FastAPI(title="SlotUp · auth-service", lifespan=lifespan)
 app.include_router(health.router)
 app.include_router(auth.router)
 app.include_router(users.router)
+app.include_router(auditoria.router)
 # O código do pedido, a linha de log de cada pedido e os erros inesperados (app/request_id.py)
 app.middleware("http")(middleware_request_id)
 
