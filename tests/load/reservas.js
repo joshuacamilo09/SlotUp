@@ -18,6 +18,9 @@ import { Counter } from "k6/metrics";
 const BASE = __ENV.BASE_URL || "https://localhost:8443";
 const RECURSO = "Sala de Reunião B";
 
+// Duração da navegação a plena carga. Nos testes de falha: DURACAO=5m k6 run ...
+const DURACAO = __ENV.DURACAO || "30s";
+
 // 409 é uma resposta CERTA neste teste (horário ocupado): não conta como falha
 http.setResponseCallback(http.expectedStatuses(200, 201, 409));
 
@@ -39,7 +42,7 @@ export const options = {
       startTime: "5s",               // depois da corrida
       stages: [
         { duration: "20s", target: 30 },
-        { duration: "30s", target: 30 },
+        { duration: DURACAO, target: 30 },
         { duration: "10s", target: 0 },
       ],
       exec: "navegar",
