@@ -1,0 +1,94 @@
+# Backup do PostgreSQL: todos os dias às 3h (Lisboa), um pg_dump do auth_db e do booking_db.
+#
+# Porquê, se já há réplica? A réplica copia TUDO do primário, incluindo os erros: um DELETE
+# por engano chega à réplica em menos de um segundo. O backup é uma fotografia guardada à
+# parte, que permite voltar atrás.
+#
+# Os arquivos ficam num disco no nó de CONTROLO, fora dos dois servidores do banco: se um
+# servidor se perder, o backup não vai junto. Guarda 7 dias.
+# Formato "custom" do pg_dump (-Fc): comprimido, e restaurado com o pg_restore.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: backups-postgres
+  namespace: slotup
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: backup-postgres
+  namespace: slotup
+spec:
+  schedule: "0 3 * * *"
+  timeZone: Europe/Lisbon
+  concurrencyPolicy: Forbid          # nunca dois backups ao mesmo tempo
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2                # se falhar, tenta mais duas vezes
+      template:
+        metadata:
+          labels:
+            app: backup-postgres     # para encontrar os logs no Loki: {servico="backup-postgres"}
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 26            # o utilizador "postgres" da imagem do CloudNativePG
+            fsGroup: 26
+          nodeSelector:
+            node-role.kubernetes.io/control-plane: ""
+          tolerations:
+            - key: node-role.kubernetes.io/control-plane
+              operator: Exists
+              effect: NoSchedule
+          containers:
+            - name: pg-dump
+              # A mesma imagem do cluster: o pg_dump tem a mesma versão do servidor (17)
+              image: ghcr.io/cloudnative-pg/postgresql:17.12-system-trixie
+              env:
+                - name: AUTH_PASSWORD
+                  valueFrom:
+                    secretKeyRef: { name: auth-db-credentials, key: password }
+                - name: BOOKING_PASSWORD
+                  valueFrom:
+                    secretKeyRef: { name: booking-db-credentials, key: password }
+              command: ["/bin/sh", "-c"]
+              args:
+                - |
+                  set -eu
+                  QUANDO=$(date +%Y-%m-%d_%H%M)
+                  # Cada banco com o seu próprio utilizador (o pg_hba só deixa assim).
+                  # Escreve primeiro num ".parcial" e só renomeia no fim: um backup que
+                  # falhe a meio nunca fica com cara de backup completo.
+                  PGPASSWORD="$AUTH_PASSWORD" pg_dump -h slotup-db-rw -U auth_user -d auth_db \
+                    -Fc -f /backups/auth_db_$QUANDO.parcial
+                  mv /backups/auth_db_$QUANDO.parcial /backups/auth_db_$QUANDO.dump
+                  PGPASSWORD="$BOOKING_PASSWORD" pg_dump -h slotup-db-rw -U booking_user -d booking_db \
+                    -Fc -f /backups/booking_db_$QUANDO.parcial
+                  mv /backups/booking_db_$QUANDO.parcial /backups/booking_db_$QUANDO.dump
+                  # Guarda 7 dias
+                  find /backups -name '*.dump' -mtime +7 -delete
+                  find /backups -name '*.parcial' -delete
+                  echo "backup_concluido $QUANDO"
+                  ls -lh /backups
+              volumeMounts:
+                - name: backups
+                  mountPath: /backups
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  memory: 256Mi
+          volumes:
+            - name: backups
+              persistentVolumeClaim:
+                claimName: backups-postgres

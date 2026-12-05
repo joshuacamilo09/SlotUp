@@ -67,6 +67,7 @@ if [ "$(kubectl get service scheduling -n "$NS" -o jsonpath='{.spec.clusterIP}' 
   kubectl delete service scheduling -n "$NS" --ignore-not-found >/dev/null
 fi
 kubectl apply -f mailpit.yaml -f scheduling.yaml -f auth.yaml -f booking.yaml -f frontend.yaml
+kubectl apply -f backup.yaml
 if [ -n "$ja_existiam" ]; then
   for d in $SERVICOS; do kubectl rollout restart "deployment/$d" -n "$NS" >/dev/null; done
 fi
