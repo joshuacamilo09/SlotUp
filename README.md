@@ -2,6 +2,153 @@
 
 Plataforma de reservas para um complexo empresarial (coworking, estacionamento e desporto), com autenticação de dois fatores, fila de espera e alocação por CSP. Três microserviços em Python (FastAPI), PostgreSQL, Docker e Kubernetes.
 
+## O que mudou na branch `dev-sprint9`
+
+A Sprint 9 juntou a observabilidade (logs, auditoria, métricas e painéis), os testes de carga e de falha e o backup. Inclui também as tarefas da `dev-sprint8.1`.
+
+### Como atualizar
+
+1. **No `infra/docker/.env`**, acrescente a senha do Grafana (só letras e números), como no `.env.example`:
+   ```
+   GRAFANA_ADMIN_PASSWORD=umasenhasua
+   ```
+2. **Bancos de teste** (uma vez, se o seu banco do Compose já existia), em `infra/docker`:
+   ```bash
+   docker compose exec db psql -U postgres -c "CREATE DATABASE auth_test OWNER auth_user" -c "CREATE DATABASE booking_test OWNER booking_user" -c "REVOKE CONNECT ON DATABASE auth_test FROM PUBLIC" -c "REVOKE CONNECT ON DATABASE booking_test FROM PUBLIC"
+   ```
+3. **Dependências novas** nos `.venv` do auth, do booking e do scheduling: `pip install -r requirements.txt` (entrou o `prometheus-client`).
+4. **Compose:** `docker compose up -d --build` (o `auth-migrate` aplica a migração `0004`).
+5. **kind:** `bash infra/k8s/deploy.sh`. As imagens usam a etiqueta `dev-sprint9`.
+
+### 1. Registo de auditoria (o "quem fez o quê")
+
+Pedido do professor de Segurança: saber, por exemplo, quem trocou a senha, quando e de onde.
+
+- **Tabela `security_events`** no `auth_db` (migração `0004` do auth): uma linha por evento, com a data, o tipo, o usuário, quem fez (o `actor_id`, quando é um admin), o IP, o navegador e o código do pedido.
+- **Eventos registados:** `REGISTER`, `LOGIN_OK`, `LOGIN_FAILED` (com o motivo: senha, código 2FA ou email desconhecido), `ACCOUNT_LOCKED`, `LOGIN_REJECTED_LOCKED`, `TWO_FA_ENABLED`, `TWO_FA_RESET`, `PASSWORD_CHANGED`, `PASSWORD_CHANGE_FAILED`, `PASSWORD_RESET_REQUESTED`, `PASSWORD_RESET_USED`, `PASSWORD_RESET_INVALID` e `ROLE_CHANGED`.
+- **Na mesma transação da ação:** se a troca de senha for gravada, o evento também é. Se for desfeita, o evento vai junto.
+- **Só de acrescentar:** um *trigger* no banco recusa `UPDATE`, `DELETE` e `TRUNCATE`. Nem um bug nem alguém com acesso à aplicação consegue apagar o rasto.
+- **Nunca guarda** senhas, tokens nem códigos do 2FA.
+- **Consulta (só ADMIN):** `GET /api/auth/auditoria`, com os filtros `email`, `event`, `request_id` (basta o início do código), `desde`, `ate`, `limit` e `offset`. O total vem no cabeçalho `X-Total-Count`.
+- Código: `app/audit.py` e `app/routers/auditoria.py`. Testes: `tests/test_audit.py`.
+- No Compose, o IP aparece sempre como `172.19.0.1` (a rede do Docker Desktop no Mac). Com usuários reais, aparece o IP de cada um.
+
+### 2. Código por pedido (`X-Request-ID`)
+
+Para o suporte encontrar um problema sem estar com o cliente: o cliente dá o código que aparece no erro, e encontra-se tudo o que aconteceu.
+
+- O **Nginx** cria um código único para cada pedido e envia-o ao auth e ao booking. O booking passa-o ao scheduling. Um código enviado pelo navegador é substituído.
+- O código aparece em **todas as linhas de log** do pedido (`req=...`), no cabeçalho `X-Request-ID` da resposta, no corpo dos erros e na auditoria.
+- **Erros inesperados (`500`):** o erro completo vai para o log, com o código, e o usuário recebe só o código.
+- **No site**, os erros do servidor mostram os 8 primeiros caracteres: *"Serviço temporariamente indisponível. (código: 66bbbdad)"*.
+- Código: `app/request_id.py`, igual nos 3 serviços, e `frontend/js/api.js`.
+
+### 3. Monitorização (Prometheus e Grafana)
+
+- **`/metrics`** nos 3 serviços: pedidos por rota e código de resposta (`http_requests_total`), duração (`http_request_duration_seconds`) e, no auth, os eventos de segurança (`slotup_eventos_seguranca_total`). Pela entrada pública dá `404`: só o Prometheus, dentro do cluster, lhe chega.
+- **Prometheus** (`infra/k8s/monitorizacao.yaml`, namespace `monitoring`): recolhe a cada 15 s os pods com a anotação `prometheus.io/scrape` (6 alvos) e o PostgreSQL (2 alvos, pelo CloudNativePG). Só tem permissão para ler a lista de pods do namespace `slotup`.
+- **Grafana**: nasce já com o Prometheus e o Loki como fontes de dados e com o painel **SlotUp** (réplicas a responder, instâncias do banco, erros, logins falhados, pedidos por serviço e **por servidor**, latência, % de erros, atraso da réplica e eventos de segurança).
+- O Prometheus, o Grafana e o Loki ficam no **nó de controlo**, que nunca cai nos testes: a monitorização continua de pé e mostra a falha.
+- O Prometheus guarda as métricas num `emptyDir`: o histórico perde-se quando o cluster desliga.
+- **Versões:** o `opentelemetry-api` ficou fixo em `1.45.1` (a `1.46.0` não arranca com o `fastapi 0.143.3`), e saiu o `prometheus-fastapi-instrumentator` (incompatível com o `fastapi 0.143`). As métricas são feitas direto com o `prometheus-client`.
+
+### 4. Logs centralizados (Loki)
+
+- O **Alloy** lê os logs de todos os pods do namespace `slotup` (pela API do Kubernetes) e envia-os ao **Loki** (`infra/k8s/logs.yaml`).
+- O Loki guarda-os **3 dias**, num disco persistente: os logs sobrevivem ao reinício dos pods e do cluster.
+- Cada linha tem as etiquetas `servico`, `pod`, `no` (o servidor) e `nivel`. As linhas das verificações de saúde e do `/metrics` são descartadas.
+- **Consulta:** Grafana → Explore → Loki. Exemplos:
+
+| O que mostra | Consulta |
+|---|---|
+| Tudo de um pedido, do Nginx ao CSP | `{namespace="slotup"} \|= "req=66bbbdad"` |
+| Os logs do auth | `{servico="auth"}` |
+| Só os erros | `{namespace="slotup", nivel="ERROR"}` |
+| Os 503 do Nginx (início e fim de uma falha) | `{servico="frontend"} \|= "\" 503 "` |
+
+### 5. Acesso às ferramentas (túneis)
+
+Com o cluster ligado, cada comando numa aba à parte, deixada aberta:
+
+| Ferramenta | Comando | Endereço |
+|---|---|---|
+| Grafana (painel e logs) | `kubectl -n monitoring port-forward svc/grafana 3000:3000` | http://localhost:3000 (`admin` e a `GRAFANA_ADMIN_PASSWORD`) |
+| Prometheus | `kubectl -n monitoring port-forward svc/prometheus 9090:9090` | http://localhost:9090/targets |
+| Mailpit | `kubectl -n slotup port-forward svc/mailpit 8026:8025` | http://localhost:8026 |
+| Banco (DataGrip) | ver abaixo | `localhost:5437`, com `auth_user`/`auth_db` ou `booking_user`/`booking_db` |
+
+O túnel do banco cai quando uma ligação é recusada, por isso este se reabre sozinho:
+
+```bash
+while true
+do
+  kubectl -n slotup port-forward svc/slotup-db-rw 5437:5432
+  echo "Túnel caiu, a reabrir..."
+  sleep 1
+done
+```
+
+No cluster, o administrador `postgres` não tem acesso, e cada usuário só entra no seu banco. No Compose, o banco está em `localhost:5436`, com o `postgres` e o `POSTGRES_PASSWORD` do `.env`.
+
+### 6. Teste de carga (K6)
+
+`tests/load/reservas.js`, contra o cluster, com dois cenários:
+
+- **`mesmo_horario`:** 20 usuários reservam o mesmo horário no mesmo instante. Tem de passar **exatamente um**.
+- **`navegacao`:** até 30 usuários a ver recursos e disponibilidade.
+
+```bash
+brew install k6                               # uma vez
+set -a; source infra/docker/.env; set +a      # a senha da Ana e o segredo TOTP do seed
+k6 run tests/load/reservas.js                 # DURACAO=4m k6 run ... para os testes de falha
+```
+
+O script faz o login com 2FA sozinho e, no fim, cancela a reserva criada. **Resultado:** 1 reserva criada, 19 recusadas com `409`, 0 respostas inesperadas, e 95% dos pedidos abaixo de 39 ms, sem erros em 2670 pedidos.
+
+### 7. Testes de falha no cluster
+
+Cada teste com o K6 a correr (`DURACAO=4m`) numa aba, e a falha noutra. Provas: o resumo do K6, o painel do Grafana e os `503` no Loki.
+
+| # | Falha | Comando | Esperado |
+|---|---|---|---|
+| 1 | Um pod do booking | `kubectl -n slotup delete pod <pod>` | o outro responde, e o Kubernetes cria um novo em segundos |
+| 2 | Só o auth | `kubectl -n slotup scale deployment/auth --replicas=0` | a navegação continua (o booking valida o token sozinho); só o login falha |
+| 3 | Só o booking | `kubectl -n slotup scale deployment/booking --replicas=0` | o login continua; as reservas dão `503` |
+| 4 | O scheduling | `kubectl -n slotup scale deployment/scheduling --replicas=0` | as reservas continuam; o "Planear o meu dia" mostra a mensagem do plano B |
+| 5 | O primário do banco | `kubectl -n slotup delete pod slotup-db-<N>` | a réplica é promovida em poucos segundos |
+| 6 | O Servidor 1 | `bash infra/k8s/kind.sh falha 1` | sem interrupção, ou cerca de 1 min se o primário do banco estava nele |
+
+Depois de cada teste, voltar com `--replicas=2` ou `kind.sh recuperar 1`, e confirmar com `kind.sh pods`.
+
+### 8. Backup do PostgreSQL
+
+A réplica não é um backup: ela copia tudo do primário, incluindo os erros (um `DELETE` por engano chega à réplica em menos de um segundo).
+
+- **CronJob `backup-postgres`** (`infra/k8s/backup.yaml`): todos os dias às 3h (Lisboa), um `pg_dump` do `auth_db` e do `booking_db`, cada um com o seu usuário.
+- Os arquivos ficam num disco no **nó de controlo**, fora dos servidores do banco, durante **7 dias**.
+- **Backup agora, à mão:**
+  ```bash
+  kubectl -n slotup create job --from=cronjob/backup-postgres backup-manual-1
+  kubectl -n slotup logs job/backup-manual-1
+  ```
+- **Restauro testado** no PostgreSQL do Compose (`pg_restore` num banco novo): os números de recursos e reservas batem com o cluster.
+
+### 9. Também nesta branch (`dev-sprint8.1`)
+
+- **Limites de duração dos recursos** nas telas: o admin vê o mínimo, o máximo e o intervalo entre reservas; o usuário vê *"Este recurso aceita reservas de X a Y"*, e os seletores de início e fim só deixam escolher durações válidas.
+- **Fila por recurso contra os deadlocks:** com vários pedidos para o mesmo horário ao mesmo tempo, cada um pede um *advisory lock* do recurso antes do `INSERT`. O segundo só insere depois do commit do primeiro, e recebe logo o `409`. Antes, os pedidos bloqueavam-se uns aos outros, e alguns recebiam `503` ao fim de vários segundos. A nova tentativa (até 3 vezes) fica como rede de segurança.
+- **Banco de testes separado:** o `pytest` usa o `auth_test` e o `booking_test`, migrados sozinhos no início dos testes. Os testes já não interferem com o `booking-worker`, e o SMTP fica sempre o do Mailpit, mesmo com o Gmail no `.env`.
+- **`deploy.sh`:** tenta de novo (até 10 vezes) quando o webhook do CloudNativePG ainda está a arrancar, e põe o operador do PostgreSQL no nó de controlo, para ele não cair junto com o primário.
+- **Configuração:** uma variável vazia no `.env` (ex.: `SMTP_PORT=`) conta como não definida (`env_ignore_empty`).
+
+### Testes desta branch
+
+- `pytest` do auth-service: **86 OK** (cobertura de 86%).
+- `pytest` do booking-service: **227 OK**, 3 ignorados (cobertura de 92%).
+- `pytest` do scheduling-service: **85 OK** (cobertura de 95%).
+- K6: anti-duplicidade sob carga e latência (ver o ponto 6).
+- No kind: os 8 alvos do Prometheus `UP`, o painel do Grafana, a pesquisa por código no Loki, o backup e o restauro, e os testes de falha 1 a 4.
+
 ## O que mudou na branch `dev-sprint8`
 
 Três tarefas da Sprint 8 (backend): o scheduling e o worker no cluster, e emails a sério.
