@@ -2,44 +2,43 @@
 
 ## 1. Identificação
 
-- **Nome do projeto:** SlotUp
+- **Nome do projeto:** SlotUp: plataforma distribuída de reservas para complexos empresariais
 - **Ano letivo:** 2026/2027
 - **Semestre:** 5.º semestre
 - **Unidade(s) curricular(es):** Projeto de Desenvolvimento de Software (com integração de Sistemas Distribuídos, Inteligência Artificial, Segurança e Engenharia de Software)
 - **Docente(s):** Miguel Boavida, Pedro Rosa, Rui Ramos, Sérgio Nunes e Samuel Gomes
+- **Grupo:** Grupo 4 (turma D02): Gabriel Rezende, Dário Bandanhe, Edmilson Tudo e Joshua Camilo
 
 ## 2. Resumo
 
 **SlotUp: plataforma distribuída de reservas para complexos empresariais**
 
-O SlotUp é uma plataforma web de reservas pensada para complexos empresariais, que reúne num único sistema a gestão de vários tipos de recursos e serviços partilhados. Atualmente, cada espaço ou serviço de um complexo tende a ter o seu próprio processo de reserva, muitas vezes manual, disperso e sem visibilidade global. O SlotUp responde a este problema com uma solução centralizada, segura e escalável.
+O SlotUp é uma plataforma web de reservas para complexos empresariais, que reúne num único sistema a gestão de vários recursos e serviços partilhados. Num complexo, cada espaço ou serviço tende a ter o seu próprio processo de reserva, muitas vezes manual e disperso, sem uma visão global. O SlotUp responde a este problema com uma solução centralizada, segura e tolerante a falhas.
 
-A plataforma abrange três categorias de reserva: coworking (mesas e salas de reunião), estacionamento e desporto, que agrupa as sessões com personal trainer no ginásio e a quadra de padel. Apesar das diferenças entre estes serviços, todos partilham a mesma lógica essencial: um recurso, um intervalo de tempo e um utilizador. Por isso, o SlotUp assenta num núcleo de reservas genérico e extensível, que concentra as regras comuns (disponibilidade, conflitos, cancelamentos e histórico) e permite adicionar novas categorias com esforço reduzido, sem alterar o núcleo.
+A plataforma abrange três categorias: coworking (mesas e salas de reunião), estacionamento e desporto (sessões com personal trainer e quadra de padel). Todas partilham a mesma lógica essencial (um recurso, um intervalo de tempo e um utilizador), pelo que o sistema assenta num núcleo de reservas genérico e extensível: novas categorias e recursos são criados pelo administrador, sem alterar o código. Quando um recurso está ocupado, o utilizador pode entrar numa fila de espera e, se uma reserva for cancelada, a vaga é oferecida ao primeiro da fila, que tem quinze minutos para a aceitar. As reservas, os cancelamentos, as entradas na fila e as vagas oferecidas são comunicados por email.
 
-Quando um recurso está ocupado, o utilizador pode entrar numa fila de espera. Se uma reserva for cancelada, a vaga é oferecida ao primeiro da fila, que tem quinze minutos para a aceitar, o que melhora a taxa de ocupação e a experiência de utilização.
+A segurança é um pilar do projeto. O acesso é protegido por autenticação de dois fatores (2FA) obrigatória, as palavras-passe nunca são guardadas em claro e o segredo do 2FA é cifrado. As contas são bloqueadas após várias tentativas falhadas, e as ações sensíveis ficam num registo de auditoria que não pode ser alterado nem apagado. A gestão de permissões foi simplificada em dois papéis: administrador e utilizador.
 
-A segurança é um pilar central do projeto. O acesso à plataforma é protegido por autenticação de dois fatores (2FA), reduzindo o risco de acessos indevidos às contas e aos dados pessoais. A gestão de permissões foi deliberadamente simplificada em dois papéis: o administrador, responsável pela configuração e supervisão do sistema, que também pode fazer reservas, e o utilizador, que consulta a disponibilidade e gere as suas próprias reservas.
+Na vertente de Inteligência Artificial, o SlotUp recorre a um Problema de Satisfação de Restrições (CSP) na funcionalidade "Planear o meu dia": o utilizador indica as atividades que pretende e o sistema procura uma combinação de recursos e horários que respeita todas as regras do complexo, com backtracking, forward checking e a heurística MRV. Quando não há solução, o sistema explica o que a impede, e quando um horário já está ocupado, sugere alternativas. O plano é confirmado numa única transação: ou ficam todas as reservas, ou nenhuma.
 
-Na vertente de Inteligência Artificial, o SlotUp recorre a um Problema de Satisfação de Restrições (CSP) para planear várias reservas em conjunto, procurando uma combinação de recursos e horários que respeita as regras do complexo. Nesta fase já existe um protótipo funcional, com backtracking, forward checking e a heurística MRV, que será integrado no fluxo de reservas na fase seguinte.
+Do ponto de vista técnico, o SlotUp é um sistema distribuído desenvolvido em Python e organizado em três microsserviços (autenticação, reservas e planeamento), que correm em contentores Docker orquestrados com Kubernetes, num cluster com dois servidores. Cada serviço tem duas réplicas, uma em cada servidor, e a base de dados PostgreSQL tem um primário e uma réplica síncrona, com failover automático. A consistência das reservas simultâneas é garantida pela própria base de dados, e o sistema é acompanhado por métricas, painéis e registos centralizados. Os testes de carga e de falha mostraram que nenhuma reserva é duplicada e que o sistema recupera sozinho quando um serviço ou um servidor falha.
 
-Do ponto de vista técnico, o SlotUp é um sistema distribuído, desenvolvido em Python e organizado em três microsserviços (autenticação, reservas e scheduling), com bases de dados próprias nos serviços de autenticação e de reservas, e com uma aplicação web como interface. Nesta fase, os serviços correm em contentores Docker, em dois servidores: o Nginx encaminha os pedidos para o servidor 1 e, se este falhar, para o servidor 2, sem erro para o utilizador. Na fase seguinte, a solução passa para Kubernetes, com a base de dados replicada.
-
-O projeto integra conhecimentos de várias unidades curriculares: Sistemas Distribuídos (arquitetura, comunicação entre serviços e consistência das reservas concorrentes), Segurança (autenticação e proteção de dados), Engenharia de Software (análise de requisitos, modelação e boas práticas de desenvolvimento) e Inteligência Artificial.
+O projeto integra conhecimentos de Sistemas Distribuídos, Segurança, Engenharia de Software e Inteligência Artificial.
 
 ## 3. Contexto
 
 ### 3.1 Problema abordado
 
-O problema central é a organização de várias reservas interdependentes sobre recursos limitados. Num complexo empresarial, cada serviço costuma ter o seu próprio processo de reserva, sem qualquer ligação aos restantes. Um utilizador que queira, no mesmo dia, estacionar, trabalhar e praticar desporto tem de escolher um recurso e um horário para cada serviço separadamente, de forma a que as três escolhas sejam compatíveis entre si (por exemplo, o estacionamento tem de estar reservado antes de começar o período de trabalho, e a sessão de desporto não pode sobrepor-se a este).
+O problema central é a organização de várias reservas interdependentes sobre recursos limitados. Num complexo empresarial, cada serviço costuma ter o seu próprio processo de reserva, sem qualquer ligação aos restantes. Um utilizador que queira, no mesmo dia, estacionar, trabalhar e praticar desporto tem de escolher um recurso e um horário para cada serviço separadamente, de forma a que as escolhas sejam compatíveis entre si (por exemplo, a sessão de desporto não pode sobrepor-se ao período de trabalho).
 
 Daqui resultam quatro problemas concretos:
 
-- **Explosão combinatória:** o número de combinações cresce rapidamente com o número de serviços e de horários. A título de exemplo, com 10 recursos e 12 horários possíveis por serviço, cada serviço oferece 120 opções, e três serviços em conjunto geram 120³, ou seja, mais de 1,7 milhões de combinações. Para um utilizador, a escolha manual é inviável e, à medida que se acrescentam serviços, recursos e restrições, mesmo a procura exaustiva automática deixa de ser eficiente, pois o espaço de pesquisa cresce de forma exponencial.
-- **Interdependência entre reservas:** as reservas de um mesmo utilizador não são independentes: se uma delas falhar ou for alterada, as restantes podem deixar de fazer sentido. Sem um mecanismo que as trate em conjunto, o utilizador fica com reservas parciais, como um lugar de estacionamento sem sala de trabalho, situações que obrigam a cancelamentos e a novas tentativas manuais.
-- **Falta de explicação em caso de falha:** quando não existe solução, o utilizador recebe apenas uma recusa, sem saber o que impede a reserva. Não sabe se o problema é a falta de vagas num horário, um conflito entre dois serviços ou uma restrição de um recurso, nem que alteração (outro horário, outro recurso) permitiria avançar.
-- **Concorrência:** a disponibilidade pode mudar entre a sugestão e a confirmação da reserva, porque outros utilizadores estão a reservar em simultâneo. Sem controlo adequado, isso leva a sugestões que já não são válidas no momento da confirmação ou, no pior caso, a reservas duplicadas sobre o mesmo recurso.
+- **Explosão combinatória:** o número de combinações cresce rapidamente com o número de serviços e de horários. Com 10 recursos e 12 horários possíveis por serviço, cada serviço oferece 120 opções, e três serviços em conjunto geram 120³, ou seja, mais de 1,7 milhões de combinações. Para um utilizador, a escolha manual é inviável, e mesmo a procura exaustiva automática deixa de ser eficiente à medida que se acrescentam serviços, recursos e restrições.
+- **Interdependência entre reservas:** as reservas de um mesmo utilizador não são independentes. Se uma delas falhar, as restantes podem deixar de fazer sentido. Sem um mecanismo que as trate em conjunto, o utilizador fica com reservas parciais, como um lugar de estacionamento sem sala de trabalho.
+- **Falta de explicação em caso de falha:** quando não existe solução, o utilizador recebe apenas uma recusa, sem saber o que impede a reserva nem que alteração (outro horário, outro recurso) permitiria avançar.
+- **Concorrência:** a disponibilidade pode mudar entre a sugestão e a confirmação, porque outros utilizadores estão a reservar ao mesmo tempo. Sem controlo adequado, isso leva a sugestões que já não são válidas ou, no pior caso, a reservas duplicadas sobre o mesmo recurso.
 
-Estes problemas mostram a necessidade de uma solução que consiga procurar combinações válidas de forma automática, justificar o resultado e garantir a consistência das reservas perante acessos concorrentes.
+Estes problemas mostram a necessidade de uma solução que procure combinações válidas de forma automática, justifique o resultado e garanta a consistência das reservas perante acessos concorrentes, mesmo quando parte do sistema falha.
 
 ### 3.2 Motivação
 
@@ -48,168 +47,193 @@ Com a adoção crescente de modelos de trabalho híbridos, os complexos empresar
 - **Para o utilizador:** tem de consultar várias plataformas e coordenar manualmente horários que dependem uns dos outros.
 - **Para o gestor do complexo:** não existe uma visão unificada da ocupação dos recursos.
 
-A motivação do projeto é responder a esta fragmentação com uma plataforma única, que simplifique a experiência do utilizador e permita ao complexo crescer, acrescentando novos serviços sem redesenhar o sistema.
+A motivação do projeto é responder a esta fragmentação com uma plataforma única, que simplifique a experiência do utilizador, se mantenha disponível perante falhas e permita ao complexo crescer, acrescentando novos serviços sem redesenhar o sistema.
 
 ### 3.3 Objetivos
 
-**Objetivo geral:** desenvolver uma plataforma web distribuída e tolerante a falhas para a gestão de reservas num complexo empresarial, unificando num único sistema as três categorias de recursos: coworking (mesas e salas), estacionamento e desporto (personal trainer e quadra de padel), e apoiando o utilizador no planeamento de várias reservas interdependentes.
+**Objetivo geral:** desenvolver uma plataforma web distribuída e tolerante a falhas para a gestão de reservas num complexo empresarial, unificando num único sistema as três categorias de recursos (coworking, estacionamento e desporto) e apoiando o utilizador no planeamento de várias reservas interdependentes.
 
 **Objetivos específicos:**
 
-1. **Planeamento com IA:** integrar um componente baseado em CSP (Problema de Satisfação de Restrições) que planeie várias reservas em simultâneo, recorrendo a backtracking, forward checking e à heurística MRV (Minimum Remaining Values).
-2. **Explicação de falhas:** quando não existir solução, indicar claramente o que impede a reserva e sugerir a relaxação de uma restrição (por exemplo, um horário alternativo).
-3. **Consistência e concorrência:** executar o CSP num microsserviço dedicado e confirmar as reservas através de transações na base de dados, repetindo o CSP se algum recurso deixar de estar livre entre a sugestão e a confirmação.
-4. **Segurança de acesso:** garantir a segurança do acesso através de autenticação de dois fatores (2FA).
-5. **Infraestrutura distribuída:** empacotar os serviços em contentores Docker, com réplicas e failover já nesta fase, e orquestrá-los com Kubernetes na fase seguinte, garantindo portabilidade, escalabilidade e resiliência a falhas.
-6. **Extensibilidade:** permitir a expansão da plataforma com novos serviços sem a necessidade de redesenhar o sistema.
+1. **Planeamento com IA:** integrar um componente baseado em CSP que planeie várias reservas em simultâneo, recorrendo a backtracking, forward checking e à heurística MRV (Minimum Remaining Values).
+2. **Explicação de falhas:** quando não existir solução, indicar o que impede a reserva e sugerir alternativas, como outro horário ou outro recurso.
+3. **Consistência e concorrência:** confirmar as reservas através de transações na base de dados, sem reservas duplicadas, mesmo com muitos pedidos simultâneos e com várias réplicas dos serviços.
+4. **Segurança:** proteger o acesso com autenticação de dois fatores, proteger os dados guardados e registar as ações sensíveis num registo de auditoria.
+5. **Infraestrutura distribuída:** executar os serviços em contentores Docker, orquestrados com Kubernetes em dois servidores, com a base de dados replicada e failover automático.
+6. **Observabilidade:** acompanhar o estado do sistema com métricas, painéis e registos centralizados, e demonstrar a tolerância a falhas com testes de carga e de falha.
+7. **Extensibilidade:** permitir acrescentar novas categorias e recursos sem redesenhar o sistema.
 
 ## 4. Processo
 
 ### 4.1 Metodologia utilizada
 
-Usamos uma **metodologia ágil**, como visto na unidade curricular de Engenharia de Software. Em vez de planear tudo no início e só testar no fim, trabalhamos em ciclos curtos (sprints) e vamos melhorando o projeto aos poucos. Assim descobrimos os problemas cedo, quando ainda é fácil corrigi-los.
+Usámos uma **metodologia ágil**, como visto na unidade curricular de Engenharia de Software. Em vez de planear tudo no início e só testar no fim, trabalhámos em ciclos curtos (sprints) e fomos melhorando o projeto aos poucos. Assim, os problemas foram descobertos cedo, quando ainda era fácil corrigi-los.
 
-Em concreto, usamos uma versão simplificada do **Scrum**, combinada com um quadro **Kanban**:
+Em concreto, usámos uma versão simplificada do **Scrum**, combinada com um quadro **Kanban**:
 
-- **Sprints de cerca de 2 semanas:** no início de cada sprint, o grupo escolhe as tarefas que consegue fazer. No fim, mostramos o que ficou pronto.
-- **Backlog:** é a lista de tudo o que falta fazer, escrita como tarefas no ClickUp.
-- **Quadro Kanban:** no ClickUp, com quatro colunas: A fazer, Em curso, Em revisão e Feito.
-- **Reunião semanal:** para planear e rever o trabalho e tirar possíveis dúvidas.
+- **Sprints curtos:** o backend foi desenvolvido em nove sprints. No início de cada sprint, o grupo escolhia as tarefas e, no fim, mostrava o que ficou pronto.
+- **Backlog:** a lista de tudo o que falta fazer, escrita como tarefas no ClickUp.
+- **Quadro Kanban:** no ClickUp, com as colunas A fazer, Em curso, Em revisão e Feito.
+- **Reunião semanal:** para planear e rever o trabalho e decidir em conjunto as questões com impacto em várias áreas.
+- **Três entregas com demonstração:** a primeira com a análise e o desenho, a segunda com um sistema distribuído a funcionar (failover entre dois servidores) e a terceira com o sistema completo.
 
 Para o código, combinámos as seguintes regras de trabalho:
 
-- Ninguém escreve diretamente na branch `main`. Cada tarefa tem a sua branch.
-- Todas as alterações entram em Pull Request, revisto por pelo menos um colega.
+- Cada sprint e cada tarefa tem a sua própria branch, e cada sprint nasce da anterior, já testada.
+- O trabalho de cada elemento é revisto e testado por outro antes de ser integrado.
 - Os commits são pequenos e com mensagens claras.
-- Uma tarefa só está "Feita" quando o código foi revisto, os testes passam e a documentação foi atualizada. Nas tarefas de infraestrutura, também tem de ter sido testada com uma falha provocada de propósito.
+- Uma tarefa só está "Feita" quando os testes passam e a documentação está atualizada. Nas tarefas de infraestrutura, também tem de ter sido testada com uma falha provocada de propósito.
 
 ### 4.2 Ferramentas utilizadas
 
-- **Organização e colaboração:** GitHub e ClickUp
-- **Desenvolvimento:** VS Code, Docker, Docker Compose e PostgreSQL (Kubernetes na terceira entrega)
-- **Testes e monitorização:** Pytest para testes do código. Na terceira entrega, K6 para simular muitos utilizadores ao mesmo tempo e Prometheus + Grafana para ver o estado do sistema em gráficos durante os testes de falha
-- **Documentação e design:** Draw.io e Figma
+- **Organização e colaboração:** GitHub (repositório e revisão do código) e ClickUp (backlog e quadro Kanban)
+- **Desenvolvimento:** VS Code, Docker Desktop, Docker Compose (ambiente de desenvolvimento) e kind (cluster Kubernetes local)
+- **Construção e publicação das imagens:** GitHub Actions e GitHub Container Registry
+- **Gestão e inspeção:** Headlamp (estado do cluster Kubernetes), DataGrip (base de dados) e Swagger (documentação interativa das APIs)
+- **Testes:** Pytest (testes automáticos), K6 (testes de carga) e Mailpit (servidor de email de teste)
+- **Monitorização:** Prometheus, Grafana e Loki
+- **Documentação e design:** Draw.io (diagramas)
 
 ### 4.3 Tecnologias utilizadas
 
-- **Backend:** Python + FastAPI; SQLAlchemy + Alembic
-- **Base de dados:** PostgreSQL; CloudNativePG (terceira entrega)
-- **Frontend:** HTML, CSS e JavaScript + Nginx
-- **Contentores e orquestração:** Docker + Docker Compose; Kubernetes (terceira entrega)
-- **Segurança:** TOTP (pyotp); JWT; Argon2 + AES-GCM; Ingress + HTTPS com TLS (terceira entrega)
-- **Inteligência Artificial:** algoritmo CSP (protótipo)
-- **Notificações:** envio de email por SMTP (terceira entrega)
-- **Monitorização:** Prometheus + Grafana (terceira entrega)
+- **Backend:** Python, FastAPI, SQLAlchemy e Alembic (migrações da base de dados)
+- **Base de dados:** PostgreSQL, com o operador CloudNativePG no Kubernetes
+- **Frontend:** HTML, CSS e JavaScript, servidos pelo Nginx
+- **Contentores e orquestração:** Docker e Kubernetes
+- **Segurança:** TOTP (pyotp) para o 2FA, JWT (RS256), Argon2, AES-256-GCM e HTTPS com TLS
+- **Inteligência Artificial:** algoritmo CSP próprio, num microsserviço dedicado
+- **Notificações:** envio de email por SMTP (Gmail na demonstração e Mailpit em desenvolvimento)
+- **Observabilidade:** Prometheus (métricas), Grafana (painéis), Loki e Alloy (registos centralizados)
 
 ### 4.4 Estrutura da equipa
 
-O grupo tem 4 elementos. Cada área do projeto tem um responsável, que coordena as decisões técnicas dessa área e responde por ela perante o grupo. No entanto, todos os elementos participam em todas as áreas: cada um escreve a documentação da sua parte, contribui para as restantes e revê o código dos colegas. Cada área conta ainda com um elemento de apoio, que acompanha o trabalho do responsável e o substitui em caso de necessidade.
+O grupo tem 4 elementos. Cada área do projeto tem um responsável, que coordena as decisões técnicas dessa área e responde por ela perante o grupo. No entanto, todos os elementos participam em todas as áreas: cada um escreve a documentação da sua parte, contribui para as restantes e revê o trabalho dos colegas.
 
 | Elemento | Área | Responsável por | Apoio |
 |---|---|---|---|
-| Gabriel | Infraestrutura e Sistemas Distribuídos | Docker, Kubernetes, replicação da BD, testes de falha | Joshua |
-| Joshua | Backend e domínio | Regras das reservas, API, controlo de concorrência | Gabriel |
-| Dário | Segurança | Autenticação, 2FA, HTTPS, registo de auditoria | Edmilson |
-| Edmilson | IA e frontend | Algoritmo CSP e interface web | Dário |
+| Gabriel | Infraestrutura, Sistemas Distribuídos e IA | Docker, réplicas, testes de falha, observabilidade, algoritmo CSP e integração das branches | Joshua |
+| Joshua | Backend, domínio e Kubernetes | Regras das reservas, API, fila de espera, emails e cluster Kubernetes | Gabriel |
+| Dário | Segurança | Autenticação, 2FA e proteção dos dados | Edmilson |
+| Edmilson | Frontend | Interface web | Dário |
 
-As decisões que afetam várias áreas são tomadas em conjunto, e a divisão de responsabilidades pode ser ajustada ao longo do projeto, conforme as necessidades da equipa.
+Ao longo do projeto, a divisão foi ajustada às necessidades: o Gabriel assumiu o algoritmo CSP e a última sprint (monitorização, registos, testes de carga e de falha e backup), o Joshua implementou o cluster Kubernetes e o reforço da segurança das contas, e a interface foi construída em conjunto, por exemplo com o ecrã "Planear o meu dia" feito pelo Dário e o detalhe de recurso pelo Edmilson. As decisões que afetam várias áreas foram sempre tomadas em conjunto.
 
 ## 5. Resultados
 
 ### 5.1 Descrição da solução desenvolvida
 
-O SlotUp é composto por três microsserviços, cada um com uma responsabilidade bem definida, e por uma interface web servida através de Nginx. Nesta segunda fase, o projeto passou do desenho à implementação.
+O SlotUp é composto por três microsserviços, cada um com uma responsabilidade bem definida, e por uma interface web servida pelo Nginx.
 
-| Microsserviço | Responsabilidade | Base de dados | Estado (2.ª entrega) |
-|---|---|---|---|
-| **Auth** | Contas de utilizador, perfis (administrador e utilizador), autenticação com 2FA e emissão do token de acesso | `auth_db` | Em funcionamento |
-| **Booking** | Recursos, categorias, reservas, fila de espera, notificações e worker de processamento em segundo plano | `booking_db` | Em funcionamento. Os pedidos de email já ficam guardados; o envio fica para a 3.ª entrega |
-| **Scheduling** | Planeamento automático de várias reservas através do CSP | Sem base de dados | Protótipo funcional, ainda fora do fluxo de reservas |
+| Microsserviço | Responsabilidade | Base de dados |
+|---|---|---|
+| **Auth** | Contas de utilizador, papéis (administrador e utilizador), login com 2FA, emissão do token de acesso e registo de auditoria | `auth_db` |
+| **Booking** | Categorias, recursos, disponibilidade, reservas, fila de espera, planeamento do dia e notificações por email (com um worker em segundo plano) | `booking_db` |
+| **Scheduling** | Planeamento automático com o CSP e sugestão de alternativas. É interno: só o Booking o chama | Sem base de dados |
 
-Os serviços correm em contentores Docker, geridos com Docker Compose, em dois servidores. O Nginx encaminha os pedidos para o servidor 1 e, se este falhar, para o servidor 2, sem erro para o utilizador, e healthchecks verificam o estado dos serviços. Na fase seguinte, a solução passa para Kubernetes no Azure, com HTTPS, com a base de dados PostgreSQL replicada através do CloudNativePG e com monitorização em Prometheus e Grafana.
+<!-- figura-arquitetura -->
 
-Quando o CSP for integrado no fluxo de reservas (3.ª entrega), o planeamento de várias reservas decorrerá da seguinte forma:
+**Infraestrutura distribuída.** O sistema corre num cluster Kubernetes com um nó de controlo e dois servidores. Cada serviço (o frontend, o Auth, o Booking, o worker de emails e o Scheduling) tem duas réplicas, uma em cada servidor, de forma que a falha de um servidor nunca leva todas as réplicas de um serviço. O Nginx do frontend é a única porta de entrada, com HTTPS: serve o site e encaminha os pedidos para as réplicas que estão a responder. A base de dados PostgreSQL, gerida pelo CloudNativePG, tem um primário num servidor e uma réplica no outro, com replicação síncrona: uma reserva só é confirmada quando a réplica também a tem. Se o primário falhar, a réplica é promovida automaticamente, sem perda de dados. As migrações da base de dados correm uma única vez, antes dos serviços, e as verificações de saúde retiram do tráfego as réplicas com problemas.
 
-1. O utilizador seleciona os serviços pretendidos e o Booking envia o pedido ao Scheduling.
-2. O Scheduling executa o CSP e devolve uma combinação válida de recursos e horários ou, se não existir, a explicação do que impede a reserva e uma alternativa.
-3. O Booking confirma a combinação através de transações na base de dados.
-4. Se algum recurso deixou de estar livre entre a sugestão e a confirmação, o planeamento é repetido.
+**Planeamento com IA.** No ecrã "Planear o meu dia", o utilizador indica as atividades pretendidas (tipo de recurso, duração, número de pessoas e horário preferido). O Booking reúne os recursos, os horários de funcionamento e a ocupação, e envia o pedido ao Scheduling, que executa o CSP:
 
-As notificações por email serão registadas na base de dados do Booking e enviadas pelo worker através de um servidor SMTP externo. Nesta fase, os pedidos já ficam guardados e falta o envio.
+1. Cada atividade é uma variável, e o seu domínio são os pares recurso e horário possíveis.
+2. As restrições são módulos independentes, cada um com uma identificação e uma mensagem própria: horário de funcionamento, duração mínima e máxima de cada recurso, intervalo entre reservas, capacidade, recurso livre, sem sobreposição entre atividades e uma vaga de estacionamento por dia.
+3. A procura usa backtracking com forward checking e a heurística MRV, e escolhe, entre as soluções válidas, a que melhor respeita as preferências (o horário preferido e os recursos que a pessoa costuma usar).
+4. Se não houver solução, o CSP indica a restrição que a impede, e o ecrã mostra-a ao utilizador.
+5. O utilizador confirma o plano, e o Booking grava todas as reservas numa única transação. Se algum horário tiver sido ocupado entretanto, nada é gravado e o utilizador gera o plano de novo.
+
+Numa reserva direta, quando o horário já está ocupado, o Booking pede ao Scheduling até três alternativas (outro horário ou outro recurso) e mostra-as na resposta.
+
+**Consistência perante concorrência.** Quem impede as reservas duplicadas é a própria base de dados, através de uma restrição de exclusão sobre os intervalos de tempo de cada recurso. Antes de gravar, os pedidos para o mesmo recurso entram numa fila na base de dados, o que evita bloqueios entre pedidos simultâneos. Assim, o resultado é sempre correto, com uma ou com várias réplicas do serviço.
+
+**Notificações.** Os pedidos de email são gravados na mesma transação da ação (padrão outbox), e um worker envia-os por SMTP, com novas tentativas em caso de falha. Com dois workers, cada email é enviado uma única vez.
+
+**Observabilidade.** Cada pedido recebe um código único na entrada, que acompanha o pedido por todos os serviços, aparece em todos os registos e é mostrado ao utilizador em caso de erro. Assim, o suporte consegue encontrar o que aconteceu a partir do código que o cliente indica. O Prometheus recolhe as métricas de todas as réplicas e da base de dados, o Grafana mostra-as num painel (pedidos, erros e latência por serviço e por servidor, estado da base de dados e eventos de segurança), e o Loki guarda os registos de todos os serviços durante três dias, pesquisáveis num único sítio.
+
+**Cópias de segurança.** Todos os dias é feita uma cópia das duas bases de dados, guardada fora dos servidores da base de dados durante sete dias. A reposição a partir dessa cópia foi testada.
 
 ### 5.2 Funcionalidades principais
 
 **Requisitos funcionais**
 
-| Funcionalidade | Descrição | Estado (2.ª entrega) |
+| Funcionalidade | Descrição | Estado final |
 |---|---|---|
-| **Gestão de utilizadores e autenticação** | Criação e gestão de contas com dois perfis, administrador e utilizador, cada um com as suas permissões. O acesso é protegido por autenticação de dois fatores (2FA). | **Parcial.** Registo, login com 2FA e dois perfis. O bloqueio por tentativas e a recuperação de palavra-passe ficam para a 3.ª entrega. |
-| **Consulta de recursos e disponibilidade** | O utilizador consulta os recursos do complexo e verifica a sua disponibilidade para uma data e horário, identificando os recursos livres antes de reservar. | **Parcial.** API e páginas inicial e de administração. As páginas de categoria e de recurso ainda usam dados fictícios. |
-| **Gestão de reservas** | O utilizador cria, consulta, altera e cancela reservas. Cada reserva fica associada ao respetivo utilizador. | **Parcial.** Criar, consultar e cancelar. Alterar uma reserva fica para a 3.ª entrega. |
-| **Categorias de reserva** | A plataforma cobre três categorias: coworking (mesas e salas), estacionamento e desporto (ginásio com personal trainer e quadra de padel). Nas aulas de personal trainer, a reserva considera a disponibilidade do profissional e do espaço. | **Parcial.** As três categorias estão criadas. A disponibilidade conjunta do profissional e do espaço fica para a 3.ª entrega. |
-| **Prevenção de conflitos e reservas duplicadas** | O sistema impede que o mesmo recurso seja reservado por utilizadores diferentes para o mesmo período, garantindo que as reservas confirmadas respeitam a disponibilidade real. | **Implementado.** Restrição na própria base de dados, com testes de pedidos em simultâneo. |
-| **Planeamento automático com IA** | O utilizador seleciona vários serviços e o sistema procura, através de um Problema de Satisfação de Restrições (CSP), uma combinação de recursos e horários que respeite as restrições existentes, recorrendo a backtracking, forward checking e à heurística MRV. | **Protótipo.** O CSP já funciona no serviço de scheduling, ainda fora do fluxo de reservas. |
-| **Explicação de falhas e sugestão de alternativas** | Quando não existe combinação válida, o sistema indica o que impede a reserva e sugere alternativas, como outro horário ou recurso, em vez de uma simples recusa. | **3.ª entrega.** O protótipo já indica quando não há solução, mas ainda não explica porquê. |
-| **Fila de espera** | Quando um recurso está ocupado, o utilizador pode entrar numa fila de espera. Se uma reserva for cancelada, a vaga é oferecida ao primeiro da fila, que tem 15 minutos para a aceitar. | **Implementado.** A vaga é oferecida por ordem de chegada, com 15 minutos para aceitar. |
-| **Notificações por email** | O utilizador recebe um email quando faz uma reserva, quando cancela uma reserva, quando entra na fila de espera e quando abre uma vaga na fila de espera. | **Parcial.** Os pedidos de email já ficam guardados na base de dados; o envio fica para a 3.ª entrega. |
-| **Funcionalidades do administrador** | O administrador gere utilizadores, categorias, recursos e reservas, e dispõe de um painel administrativo (dashboard) com uma visão geral da plataforma. | **Implementado.** Gestão de categorias, recursos, reservas e utilizadores, e painel de administração. |
-| **Histórico de reservas** | O utilizador consulta as suas reservas anteriores e acompanha a sua atividade na plataforma. | **Implementado.** Reservas futuras e passadas. |
+| **Gestão de utilizadores e autenticação** | Criação e gestão de contas com dois perfis, administrador e utilizador, e acesso protegido por autenticação de dois fatores (2FA). | **Implementado.** Registo, login com 2FA obrigatório, bloqueio após 5 tentativas falhadas, troca de palavra-passe, recuperação com código entregue pelo administrador e reposição do 2FA. |
+| **Consulta de recursos e disponibilidade** | O utilizador consulta os recursos do complexo e a sua disponibilidade para uma data, identificando os horários livres antes de reservar. | **Implementado.** Com os limites de duração de cada recurso visíveis antes de reservar. |
+| **Gestão de reservas** | O utilizador cria, consulta e cancela as suas reservas. Cada reserva fica associada ao respetivo utilizador. | **Implementado.** Para mudar uma reserva, o utilizador cancela-a e cria outra. |
+| **Categorias de reserva** | Coworking (mesas e salas), estacionamento e desporto (personal trainer e quadra de padel). | **Implementado.** Cada personal trainer é um recurso próprio. Limite de uma vaga de estacionamento por pessoa e por dia. |
+| **Prevenção de conflitos e reservas duplicadas** | O sistema impede que o mesmo recurso seja reservado duas vezes para o mesmo período. | **Implementado.** Garantido pela base de dados e validado com testes de carga. |
+| **Planeamento automático com IA** | O utilizador escolhe várias atividades e o CSP procura uma combinação de recursos e horários que respeita as regras. | **Implementado.** "Planear o meu dia", com confirmação de tudo ou nada. |
+| **Explicação de falhas e sugestão de alternativas** | Quando não há combinação válida, o sistema indica o que impede a reserva e sugere alternativas. | **Implementado.** A restrição que falhou é mostrada no plano, e as reservas em conflito recebem até três sugestões. |
+| **Fila de espera** | Num recurso ocupado, o utilizador entra na fila. Se uma reserva for cancelada, a vaga é oferecida ao primeiro, que tem 15 minutos para a aceitar. | **Implementado.** As ofertas não aceites expiram sozinhas e passam ao seguinte. |
+| **Notificações por email** | Email ao fazer uma reserva, ao cancelá-la, ao entrar na fila e quando abre uma vaga. | **Implementado.** Envio por SMTP, com novas tentativas em caso de falha. |
+| **Funcionalidades do administrador** | Gestão de utilizadores, categorias, recursos e reservas, com um painel administrativo. | **Implementado.** Inclui as regras de cada recurso (duração mínima e máxima e intervalo entre reservas) e a consulta do registo de auditoria. |
+| **Histórico de reservas** | O utilizador consulta as suas reservas anteriores e futuras. | **Implementado.** |
 
 **Requisitos não funcionais**
 
-| Característica | Descrição | Estado (2.ª entrega) |
+| Característica | Descrição | Estado final |
 |---|---|---|
-| **Arquitetura orientada a serviços** | O sistema é composto por vários microsserviços, entre os quais um serviço dedicado ao CSP. Os serviços são empacotados em contentores Docker e orquestrados com Kubernetes. | **Parcial.** Auth, booking e scheduling em Docker Compose. Kubernetes na 3.ª entrega. |
-| **Segurança da plataforma** | Comunicação protegida por HTTPS, autenticação com 2FA e registo de auditoria (logs) das ações relevantes. | **Parcial.** 2FA, Argon2, AES-GCM e JWT. HTTPS e registo de auditoria na 3.ª entrega. |
-| **Consistência e concorrência** | As reservas são confirmadas através de transações na base de dados, garantindo consistência perante pedidos em simultâneo. | **Implementado.** Transações e restrições na base de dados. |
-| **Replicação dos dados** | A base de dados é replicada para evitar que uma falha isolada comprometa o funcionamento do sistema. | **3.ª entrega.** Os serviços já correm em dois servidores. A replicação da base de dados fica para a 3.ª entrega. |
-| **Tolerância a falhas** | O sistema deteta falhas nos serviços e recupera automaticamente, mantendo-se disponível. A tolerância a falhas é demonstrada através de testes de falha. | **Parcial.** Failover do Nginx entre os dois servidores e healthchecks, demonstrados na apresentação. |
-| **Monitorização e estado do sistema** | Visão geral do estado dos serviços e recursos, permitindo identificar situações que afetem o funcionamento normal. | **Parcial.** Healthchecks e logs do Nginx. Prometheus e Grafana na 3.ª entrega. |
-| **Extensibilidade** | O núcleo de reservas genérico permite acrescentar novas categorias de serviço sem redesenhar o sistema. | **Implementado.** Categorias e recursos genéricos, criados pela API. |
+| **Arquitetura orientada a serviços** | Vários microsserviços, entre os quais um dedicado ao CSP, em contentores Docker orquestrados com Kubernetes. | **Implementado.** Três microsserviços num cluster Kubernetes com dois servidores. |
+| **Segurança da plataforma** | HTTPS, autenticação com 2FA e registo de auditoria das ações relevantes. | **Implementado.** HTTPS, 2FA, palavras-passe com Argon2, segredo do 2FA cifrado com AES-256-GCM, tokens assinados (RS256), bloqueio de contas e registo de auditoria que não pode ser alterado. |
+| **Consistência e concorrência** | Reservas confirmadas através de transações, consistentes perante pedidos simultâneos. | **Implementado.** Em 20 pedidos simultâneos para o mesmo horário, só um é aceite. |
+| **Replicação dos dados** | A base de dados é replicada, para que uma falha isolada não comprometa o sistema. | **Implementado.** Primário e réplica síncrona em servidores diferentes, com failover automático e cópias de segurança diárias. |
+| **Tolerância a falhas** | O sistema deteta falhas e recupera automaticamente, demonstrado com testes de falha. | **Implementado.** Testado com a queda de réplicas, de serviços inteiros, do primário da base de dados e de um servidor. |
+| **Monitorização e estado do sistema** | Visão geral do estado dos serviços e dos recursos. | **Implementado.** Métricas, painel do Grafana e registos centralizados no Loki. |
+| **Desempenho** | Respostas rápidas com vários utilizadores em simultâneo. | **Implementado.** Com 30 utilizadores simultâneos, 95% dos pedidos responderam em menos de 40 ms, sem erros. |
+| **Extensibilidade** | Novas categorias de serviço sem redesenhar o sistema. | **Implementado.** Categorias e recursos genéricos, criados pelo administrador. |
 
 **Extras e trabalho futuro**
 
-Funcionalidades que não são prioritárias e podem ser desenvolvidas em evoluções futuras:
-
 | Funcionalidade | Descrição |
 |---|---|
-| **Preferências do utilizador** | Definição de preferências de utilização, que podem tornar as sugestões do planeamento mais adequadas a cada utilizador. |
 | **Código QR para reservas** | Associação de um código QR a cada reserva, para facilitar a sua apresentação no local. |
 | **Exportação de reservas** | Exportação da lista de reservas do utilizador num formato externo. |
-| **Estatísticas de utilização** | Indicadores sobre a utilização dos recursos, para apoiar a gestão do complexo. |
-| **Sistema de favoritos** | Marcação de recursos preferidos para acesso rápido. |
+| **Estatísticas de utilização** | Indicadores sobre a ocupação dos recursos, para apoiar a gestão do complexo. |
+| **Sistema de favoritos** | Marcação explícita de recursos preferidos. Hoje, o planeamento já dá preferência aos recursos que a pessoa costuma usar. |
 
 ### 5.3 Contributos relevantes
 
-- **Plataforma única para serviços heterogéneos:** o núcleo de reservas genérico e extensível permite tratar coworking, estacionamento e desporto com as mesmas regras, e novas categorias e recursos já podem ser criados pela API sem alterar o núcleo.
-- **Planeamento conjunto de reservas interdependentes:** já existe um protótipo de CSP, com backtracking, forward checking e a heurística MRV, que prepara o planeamento de várias reservas em conjunto. A integração no fluxo de reservas está prevista para a fase seguinte.
-- **Explicação de falhas:** o protótipo já indica quando não há combinação válida. A explicação do motivo e a sugestão de alternativas estão previstas para a fase seguinte.
-- **Consistência perante concorrência:** a base de dados impede reservas sobrepostas sobre o mesmo recurso, validado com testes de pedidos em simultâneo. O replaneamento automático acompanha a integração do CSP.
-- **Arquitetura distribuída tolerante a falhas:** três microsserviços, com bases de dados próprias nos serviços de autenticação e de reservas, a correr em dois servidores com failover automático do Nginx. A migração para Kubernetes e a replicação da base de dados completam esta arquitetura na fase seguinte.
+- **Plataforma única para serviços heterogéneos:** o núcleo de reservas genérico trata coworking, estacionamento e desporto com as mesmas regras, e o administrador acrescenta categorias e recursos sem alterar o código.
+- **Planeamento conjunto de reservas interdependentes:** o CSP planeia várias atividades de uma vez, escolhe a solução que melhor respeita as preferências e confirma tudo numa única transação, sem deixar reservas parciais.
+- **Explicação de falhas:** em vez de uma simples recusa, o utilizador sabe que regra impede o plano e recebe alternativas quando um horário está ocupado.
+- **Consistência garantida pela base de dados:** nenhuma reserva duplicada, mesmo com várias réplicas e muitos pedidos simultâneos, validado com testes automáticos e de carga.
+- **Arquitetura distribuída tolerante a falhas:** dois servidores com réplicas de todos os serviços, base de dados com réplica síncrona e failover automático, demonstrados com testes de falha.
+- **Segurança e rastreabilidade:** 2FA obrigatório, dados sensíveis protegidos e um registo de auditoria que, com o código de cada pedido, permite responder a "quem fez o quê, quando e de onde".
+- **Observabilidade:** métricas, painéis e registos centralizados mostram o estado do sistema e o efeito de cada falha.
 
 ## 6. Reflexão
 
 ### 6.1 Lições aprendidas
 
-- **Definir e reduzir o âmbito cedo:** após a conversa com os docentes, o âmbito foi simplificado (o restaurante saiu e o ginásio e a quadra de padel passaram a formar uma só categoria), o que tornou o projeto mais realista para o tempo disponível.
-- **Ter uma arquitetura de referência única:** a divisão em serviços foi revista até ficar alinhada com o diagrama de distribuição apresentado (por exemplo, o catálogo passou a ser um módulo do Booking). Desde então, qualquer alteração que o afete é comunicada e confirmada antes de ser feita.
-- **Decidir em grupo as questões em aberto:** assuntos com impacto transversal, como as notificações por email e a migração para Alembic, foram resolvidos em reunião, evitando decisões isoladas.
-- **Entregar primeiro um sistema distribuído a funcionar:** adiar o Kubernetes e a replicação da base de dados para a 3.ª entrega permitiu demonstrar já nesta fase o failover entre dois servidores.
-- **Integrar cedo o trabalho em paralelo:** o backend e as migrações com Alembic foram desenvolvidos em branches separadas, e a fusão exigiu ajustes (nomes de bases de dados, rotas e scripts de inicialização).
-- **Testar o arranque completo em várias máquinas:** problemas como permissões nos scripts de inicialização da base de dados só apareceram ao arrancar o ambiente noutra máquina, o que mostrou a importância de documentar e testar o arranque.
+- **Definir e reduzir o âmbito cedo:** após a conversa com os docentes, o âmbito foi simplificado (o restaurante saiu e o ginásio e a quadra de padel passaram a formar uma só categoria), o que tornou o projeto realista para o tempo disponível.
+- **Ter uma arquitetura de referência única:** a divisão em serviços foi revista até ficar alinhada com o diagrama de distribuição. Desde então, qualquer alteração que o afetasse foi comunicada e confirmada antes de ser feita.
+- **Deixar a base de dados decidir a concorrência:** as regras de consistência ficaram na base de dados, e não no código, por isso continuaram corretas quando os serviços passaram a ter várias réplicas. Os testes de concorrência revelaram ainda bloqueios entre pedidos simultâneos, que foram corrigidos com uma fila por recurso.
+- **Integrar cedo o trabalho em paralelo:** algumas sprints foram desenvolvidas em paralelo, a partir de versões diferentes do código, e a sua integração exigiu ajustes e novos testes. Cada sprint passou a nascer da anterior, já integrada.
+- **Fixar as versões de todas as dependências:** uma biblioteca indireta mudou de versão sozinha e impediu os serviços de arrancar. Fixar apenas as dependências diretas não chega.
+- **Isolar o ambiente de testes:** os testes e o worker de emails partilhavam a mesma base de dados e interferiam entre si. Uma base de dados só para os testes tornou os resultados estáveis.
+- **A réplica não é uma cópia de segurança:** a réplica copia também os erros, como um registo apagado por engano. Por isso, foram acrescentadas cópias de segurança diárias.
+- **Tornar as falhas visíveis:** sem métricas e registos centralizados, era difícil saber o que acontecia durante uma falha. O código de cada pedido e o painel do Grafana passaram a mostrá-lo.
+- **Adaptar a infraestrutura às condições reais:** sem uma subscrição gratuita na nuvem, o Kubernetes foi executado localmente (kind), com o acordo dos docentes, mantendo os mesmos manifestos que funcionariam na nuvem.
 
 ### 6.2 Limitações
 
-- A solução encontra-se em desenvolvimento, pelo que nem todas as funcionalidades descritas estão implementadas.
-- O CSP ainda não está integrado no fluxo de reservas e não explica o motivo quando não há solução.
-- O Kubernetes, o HTTPS, a replicação da base de dados e a monitorização com Prometheus e Grafana ainda não estão implementados.
-- As notificações por email ainda não são enviadas (os pedidos ficam guardados), e a alteração de reservas, o bloqueio por tentativas e a recuperação de palavra-passe ainda não existem.
-- As páginas de categoria e de recurso da interface ainda usam dados fictícios, e a disponibilidade conjunta do profissional e do espaço nas aulas de personal trainer ainda não é considerada.
-- Nesta fase, as reservas usam um intervalo livre (início e fim escolhidos pelo utilizador); horários dependentes de cada categoria ficam para uma evolução posterior.
-- A plataforma é exclusivamente web, sem aplicação móvel.
-- A gestão de permissões limita-se a dois papéis (administrador e utilizador), sem administradores por categoria.
-- Não estão previstas reservas recorrentes nem check-in/check-out.
+- O cluster Kubernetes corre num único computador (kind): os dois servidores são simulados, e a falha do próprio computador para todo o sistema.
+- Quando falha o servidor onde está o primário da base de dados, o sistema fica indisponível durante cerca de um minuto, o tempo que o Kubernetes demora a dar o servidor como caído. Depois, a réplica é promovida, sem perda de dados.
+- O HTTPS usa um certificado local (`localhost`), sem um domínio público.
+- Após uma troca de palavra-passe, o serviço de reservas aceita o token antigo até este expirar (no máximo 30 minutos).
+- As cópias de segurança ficam no mesmo computador do cluster, e o histórico das métricas perde-se quando o cluster é desligado.
+- Os segredos do Kubernetes não são cifrados em repouso no cluster local.
+- O bloqueio após tentativas falhadas é feito por conta, sem limite de pedidos por endereço IP.
+- Todos os recursos são exclusivos: não há aulas com vários lugares, e a disponibilidade conjunta do personal trainer e do espaço não é considerada.
+- Não existe edição de reservas (cancela-se e cria-se outra), nem reservas recorrentes ou check-in/check-out.
+- A plataforma é exclusivamente web, e a gestão de permissões limita-se a dois papéis.
 
 ### 6.3 Trabalho futuro
 
-Como trabalho futuro, prevê-se a migração para Kubernetes no Azure com HTTPS, a replicação do PostgreSQL com CloudNativePG, a integração do CSP no fluxo de reservas com a explicação de falhas e a otimização com branch and bound, o envio de emails, o bloqueio por tentativas e a recuperação de palavra-passe, a alteração de reservas, a conclusão do frontend, a monitorização com Prometheus e Grafana e os testes de falha e de carga. Numa fase posterior, poderão ainda ser exploradas as funcionalidades extra identificadas, como as preferências do utilizador, o código QR, a exportação de reservas, as estatísticas de utilização e o sistema de favoritos, bem como horários de reserva específicos para cada categoria.
+- Migrar o cluster para a nuvem (por exemplo, Azure Kubernetes Service), com um domínio público e certificados Let's Encrypt.
+- Guardar as cópias de segurança e as métricas num armazenamento persistente e externo, com cópias contínuas da base de dados.
+- Reforçar a segurança: limite de pedidos por IP, políticas de rede entre os serviços, cifra dos segredos em repouso e revogação imediata dos tokens também no serviço de reservas.
+- Correr os testes automaticamente a cada alteração (integração contínua) e fixar todas as dependências num ficheiro de versões.
+- Horários de reserva específicos para cada categoria (blocos fixos), edição de reservas e reservas recorrentes.
+- As funcionalidades extra identificadas: código QR, exportação de reservas, estatísticas de utilização e favoritos explícitos.
