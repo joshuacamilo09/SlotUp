@@ -190,6 +190,13 @@ data:
         access: proxy
         url: http://prometheus.monitoring.svc:9090
         isDefault: true
+      - name: Loki
+        uid: loki
+        type: loki
+        access: proxy
+        url: http://loki.monitoring.svc:3100
+        jsonData:
+          maxLines: 1000
   dashboards.yaml: |
     apiVersion: 1
     providers:

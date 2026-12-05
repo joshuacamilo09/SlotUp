@@ -88,7 +88,11 @@ fi
 kubectl create secret generic grafana-admin -n monitoring \
   --from-literal=password="$GRAFANA_ADMIN_PASSWORD" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
 kubectl apply -f monitorizacao.yaml
-kubectl rollout status deployment/prometheus -n monitoring --timeout=180s
+kubectl apply -f logs.yaml
+kubectl rollout status deployment/loki -n monitoring --timeout=180s
+kubectl rollout status deployment/alloy -n monitoring --timeout=180s
+# O Grafana só lê as fontes de dados ao arrancar: reinicia para encontrar o Loki
+kubectl rollout restart deployment/grafana -n monitoring
 kubectl rollout status deployment/grafana -n monitoring --timeout=180s
 echo "Painel (Grafana): kubectl -n monitoring port-forward svc/grafana 3000:3000  e abrir http://localhost:3000"
 echo "SlotUp no ar: https://localhost:8443"
