@@ -1,0 +1,285 @@
+# Logs centralizados do SlotUp: o Alloy recolhe os logs de todos os pods do namespace
+# slotup e envia-os ao Loki, que os guarda 3 dias. Consulta no Grafana › Explore › Loki.
+# Os dois ficam no nó de CONTROLO, que nunca cai nos testes de falha: os logs da falha
+# continuam a ser recolhidos e guardados enquanto um servidor está em baixo.
+
+# ===== Loki: guarda e indexa os logs =====
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: loki-config
+  namespace: monitoring
+data:
+  loki.yaml: |
+    auth_enabled: false            # uma só "organização": o SlotUp
+    server:
+      http_listen_port: 3100
+    common:
+      instance_addr: 127.0.0.1
+      path_prefix: /loki
+      replication_factor: 1        # uma só instância (modo monolítico)
+      ring:
+        kvstore:
+          store: inmemory
+      storage:
+        filesystem:
+          chunks_directory: /loki/chunks
+          rules_directory: /loki/rules
+    schema_config:
+      configs:
+        - from: 2026-01-01
+          store: tsdb
+          object_store: filesystem
+          schema: v13
+          index:
+            prefix: index_
+            period: 24h
+    limits_config:
+      retention_period: 72h        # 3 dias; depois o compactor apaga
+    compactor:
+      working_directory: /loki/compactor
+      retention_enabled: true
+      delete_request_store: filesystem
+---
+# Disco persistente: os logs sobrevivem a um reinício do pod e do cluster.
+# O kind cria-o sozinho (StorageClass "standard"), no nó onde o Loki arrancar.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: loki-dados
+  namespace: monitoring
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: loki
+  namespace: monitoring
+  labels:
+    app: loki
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate                 # o disco só pode estar ligado a um pod de cada vez
+  selector:
+    matchLabels:
+      app: loki
+  template:
+    metadata:
+      labels:
+        app: loki
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        fsGroup: 10001             # o Loki corre como o utilizador 10001: o disco fica dele
+      nodeSelector:
+        node-role.kubernetes.io/control-plane: ""
+      tolerations:
+        - key: node-role.kubernetes.io/control-plane
+          operator: Exists
+          effect: NoSchedule
+      containers:
+        - name: loki
+          image: grafana/loki:3.5.0
+          args: ["-config.file=/etc/loki/loki.yaml"]
+          ports:
+            - name: http
+              containerPort: 3100
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          volumeMounts:
+            - name: config
+              mountPath: /etc/loki
+              readOnly: true
+            - name: dados
+              mountPath: /loki
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+      volumes:
+        - name: config
+          configMap:
+            name: loki-config
+        - name: dados
+          persistentVolumeClaim:
+            claimName: loki-dados
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: loki
+  namespace: monitoring
+spec:
+  selector:
+    app: loki
+  ports:
+    - name: http
+      port: 3100
+      targetPort: http
+---
+# ===== Alloy: recolhe os logs dos pods e envia-os ao Loki =====
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: alloy
+  namespace: monitoring
+---
+# Permissões mínimas: ler a lista de pods e os seus logs, só no namespace slotup
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: alloy-le-logs
+  namespace: slotup
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "pods/log"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: alloy-le-logs
+  namespace: slotup
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: alloy-le-logs
+subjects:
+  - kind: ServiceAccount
+    name: alloy
+    namespace: monitoring
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: alloy-config
+  namespace: monitoring
+data:
+  config.alloy: |
+    // 1) Descobre os pods do namespace slotup
+    discovery.kubernetes "pods" {
+      role = "pod"
+      namespaces {
+        names = ["slotup"]
+      }
+    }
+
+    // 2) Etiquetas de cada linha: serviço, pod, contentor e servidor (nó)
+    discovery.relabel "pods" {
+      targets = discovery.kubernetes.pods.targets
+      rule {
+        source_labels = ["__meta_kubernetes_namespace"]
+        target_label  = "namespace"
+      }
+      rule {
+        source_labels = ["__meta_kubernetes_pod_label_app"]
+        target_label  = "servico"
+      }
+      rule {
+        source_labels = ["__meta_kubernetes_pod_name"]
+        target_label  = "pod"
+      }
+      rule {
+        source_labels = ["__meta_kubernetes_pod_container_name"]
+        target_label  = "container"
+      }
+      rule {
+        source_labels = ["__meta_kubernetes_pod_node_name"]
+        target_label  = "no"
+      }
+    }
+
+    // 3) Lê os logs pela API do Kubernetes (não precisa de correr em cada nó)
+    loki.source.kubernetes "pods" {
+      targets    = discovery.relabel.pods.output
+      forward_to = [loki.process.slotup.receiver]
+    }
+
+    // 4) Limpa e classifica
+    loki.process "slotup" {
+      // As verificações de saúde e as recolhas do Prometheus chegam a cada poucos
+      // segundos, em cada pod: não dizem nada e encheriam o disco
+      stage.drop {
+        expression = "GET /(health|metrics)"
+      }
+      // O nível dos logs dos nossos serviços ("2026-12-05 10:21:11,123 ERROR ...")
+      stage.regex {
+        expression = "^\\S+ \\S+ (?P<nivel>DEBUG|INFO|WARNING|ERROR|CRITICAL) "
+      }
+      stage.labels {
+        values = { nivel = "" }
+      }
+      forward_to = [loki.write.local.receiver]
+    }
+
+    // 5) Envia ao Loki
+    loki.write "local" {
+      endpoint {
+        url = "http://loki.monitoring.svc:3100/loki/api/v1/push"
+      }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: alloy
+  namespace: monitoring
+  labels:
+    app: alloy
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: alloy
+  template:
+    metadata:
+      labels:
+        app: alloy
+    spec:
+      serviceAccountName: alloy
+      nodeSelector:
+        node-role.kubernetes.io/control-plane: ""
+      tolerations:
+        - key: node-role.kubernetes.io/control-plane
+          operator: Exists
+          effect: NoSchedule
+      containers:
+        - name: alloy
+          image: grafana/alloy:v1.9.0
+          args:
+            - run
+            - /etc/alloy/config.alloy
+            - --storage.path=/var/lib/alloy/data
+            - --server.http.listen-addr=0.0.0.0:12345
+          ports:
+            - name: http
+              containerPort: 12345
+          volumeMounts:
+            - name: config
+              mountPath: /etc/alloy
+              readOnly: true
+            - name: dados
+              mountPath: /var/lib/alloy/data
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+      volumes:
+        - name: config
+          configMap:
+            name: alloy-config
+        - name: dados
+          emptyDir: {}

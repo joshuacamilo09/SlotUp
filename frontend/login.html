@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Entrar – SlotUp</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/auth.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+</head>
+<body class="auth">
+  <div class="split">
+
+    <!-- Painel verde -->
+    <aside class="split-hero">
+      <span class="auth-brand on-dark">
+        <svg viewBox="0 0 19 32" width="19" height="32" fill="none" aria-hidden="true">
+          <rect x="1.25" y="1.25" width="16.5" height="29.5" rx="8.25" stroke="currentColor" stroke-width="2.5"/>
+          <circle cx="9.5" cy="9.5" r="3.5" fill="currentColor"/>
+        </svg>
+        SlotUp
+      </span>
+
+      <div>
+        <h2 class="hero-title">Reserve espaços<br>e serviços do<br>complexo<br>em segundos.</h2>
+        <div class="hero-chips">
+          <span class="hero-chip">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 18V8a2 2 0 0 1 2-2h8v12"/><path d="M13 10h5a2 2 0 0 1 2 2v6"/><path d="M2 18h20"/></svg>
+            Coworking
+          </span>
+          <span class="hero-chip">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21V4h5a4.5 4.5 0 0 1 0 9H8"/></svg>
+            Estacionamento
+          </span>
+          <span class="hero-chip">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="14" cy="8" r="5"/><path d="M10.5 12 4 19"/><circle cx="18" cy="19" r="2"/></svg>
+            Desporto
+          </span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Painel do formulário -->
+    <main class="split-form">
+      <div class="form-box">
+
+        <!-- Passo 1: email e palavra-passe -->
+        <form id="login-form">
+          <h1 class="auth-title">Iniciar sessão</h1>
+          <p class="auth-lead">Use as credenciais do complexo.</p>
+
+          <div class="field">
+            <label for="email">Email</label>
+            <!-- DEMO: remover o value= quando for para produção -->
+            <input id="email" type="email" autocomplete="username" required>
+          </div>
+
+          <div class="field">
+                        <div class="field-head">
+              <label for="password">Palavra-passe</label>
+              <!-- Não há email: o admin gera um código e a pessoa usa-o em recuperar-senha.html -->
+              <a href="recuperar-senha.html" id="forgot-link">Esqueceu-se?</a>
+            </div>
+            <input id="password" type="password" autocomplete="current-password" required>
+          </div>
+
+          <button class="btn block" type="submit" id="login-btn">Continuar</button>
+          <div id="login-alert" class="alert hidden" role="alert"></div>
+
+          <!-- TODO: confirmar destino. Por agora o 2FA é configurado no registo. -->
+          <p class="auth-footer">Ainda não tem conta? <a href="register.html">Registar-se</a></p>
+        </form>
+
+        <!-- Passo 2: código 2FA -->
+        <form id="code-form" class="hidden">
+          <h1 class="auth-title">Verificação em dois passos</h1>
+          <p class="auth-lead">Introduza o código de 6 dígitos da sua app de autenticação.</p>
+
+          <div class="field">
+            <label for="code">Código 2FA</label>
+            <input id="code" class="code-input" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required>
+          </div>
+
+          <button class="btn block" type="submit" id="code-btn">Verificar e entrar</button>
+          <div id="code-alert" class="alert hidden" role="alert"></div>
+          <p class="auth-footer"><a href="#" class="back-link">Voltar</a></p>
+        </form>
+
+        <!-- Passo 2 (primeiro acesso): configurar o 2FA -->
+        <form id="setup-form" class="hidden">
+          <h1 class="auth-title">Ative a verificação em dois passos</h1>
+          <p class="auth-lead">Leia o código QR com uma app de autenticação (Google Authenticator, Microsoft Authenticator ou Authy) e introduza o código de 6 dígitos.</p>
+
+          <div class="qr-box"><div id="qrcode"></div></div>
+          <p class="hint">Não consegue ler o QR? Introduza esta chave manualmente:</p>
+          <p class="secret" id="secret"></p>
+
+          <div class="field">
+            <label for="setup-code">Código de 6 dígitos</label>
+            <input id="setup-code" class="code-input" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required>
+          </div>
+
+          <button class="btn block" type="submit" id="setup-btn">Ativar e entrar</button>
+          <div id="setup-alert" class="alert hidden" role="alert"></div>
+          <p class="auth-footer"><a href="#" class="back-link">Voltar</a></p>
+        </form>
+
+      </div>
+    </main>
+  </div>
+
+  <script src="js/api.js"></script>
+  <script src="js/login.js"></script>
+</body>
+</html>

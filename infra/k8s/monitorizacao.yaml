@@ -1,0 +1,345 @@
+# Monitorização do SlotUp: o Prometheus recolhe as métricas a cada 15 s.
+#   * auth, booking e scheduling: os pods com a anotação prometheus.io/scrape (o /metrics)
+#   * PostgreSQL: os pods do CloudNativePG (porta 9187, exposta pelo próprio operador)
+# Fica num namespace à parte e no nó de CONTROLO, que nunca cai nos testes de falha:
+# assim, quando um servidor cai, a monitorização continua de pé e regista o que aconteceu.
+# Os dados ficam num emptyDir (3 dias): se o pod do Prometheus reiniciar, o histórico começa
+# de novo. Para a demo chega; em produção seria um disco persistente.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: monitoring
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: prometheus
+  namespace: monitoring
+---
+# Permissões mínimas: só LER a lista de pods, e só no namespace slotup.
+# (Role + RoleBinding, e não ClusterRole: o Prometheus não vê o resto do cluster.)
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: prometheus-descobre-pods
+  namespace: slotup
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: prometheus-descobre-pods
+  namespace: slotup
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: prometheus-descobre-pods
+subjects:
+  - kind: ServiceAccount
+    name: prometheus
+    namespace: monitoring
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-config
+  namespace: monitoring
+data:
+  prometheus.yml: |
+    global:
+      scrape_interval: 15s
+
+    scrape_configs:
+      # ---- auth, booking e scheduling: os pods com a anotação prometheus.io/scrape ----
+      - job_name: slotup
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces:
+              names: [slotup]
+        relabel_configs:
+          # Só os pods marcados
+          - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape]
+            regex: "true"
+            action: keep
+          # Endereço = IP do pod + porta da anotação
+          - source_labels: [__meta_kubernetes_pod_ip, __meta_kubernetes_pod_annotation_prometheus_io_port]
+            regex: (.+);(.+)
+            replacement: $1:$2
+            target_label: __address__
+          # Caminho = o da anotação
+          - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_path]
+            regex: (.+)
+            target_label: __metrics_path__
+          # Etiquetas para os gráficos: o serviço, o pod e o servidor (nó) onde está
+          - source_labels: [__meta_kubernetes_pod_label_app]
+            target_label: servico
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod
+          - source_labels: [__meta_kubernetes_pod_node_name]
+            target_label: no
+
+      # ---- PostgreSQL: os pods do cluster slotup-db, na porta "metrics" (9187) ----
+      - job_name: postgres
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces:
+              names: [slotup]
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_label_cnpg_io_cluster]
+            regex: slotup-db
+            action: keep
+          - source_labels: [__meta_kubernetes_pod_container_port_name]
+            regex: metrics
+            action: keep
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod
+          - source_labels: [__meta_kubernetes_pod_node_name]
+            target_label: no
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: prometheus
+  namespace: monitoring
+  labels:
+    app: prometheus
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: prometheus
+  template:
+    metadata:
+      labels:
+        app: prometheus
+    spec:
+      serviceAccountName: prometheus
+      # No nó de controlo, como o operador do PostgreSQL: nunca cai nos testes de falha
+      nodeSelector:
+        node-role.kubernetes.io/control-plane: ""
+      tolerations:
+        - key: node-role.kubernetes.io/control-plane
+          operator: Exists
+          effect: NoSchedule
+      containers:
+        - name: prometheus
+          image: prom/prometheus:v3.5.0
+          args:
+            - --config.file=/etc/prometheus/prometheus.yml
+            - --storage.tsdb.path=/prometheus
+            - --storage.tsdb.retention.time=3d
+          ports:
+            - name: http
+              containerPort: 9090
+          readinessProbe:
+            httpGet:
+              path: /-/ready
+              port: http
+            periodSeconds: 5
+          volumeMounts:
+            - name: config
+              mountPath: /etc/prometheus
+              readOnly: true
+            - name: dados
+              mountPath: /prometheus
+          resources:
+            requests:
+              cpu: 50m
+              memory: 200Mi
+            limits:
+              memory: 512Mi
+      volumes:
+        - name: config
+          configMap:
+            name: prometheus-config
+        - name: dados
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: prometheus
+  namespace: monitoring
+spec:
+  selector:
+    app: prometheus
+  ports:
+    - name: http
+      port: 9090
+      targetPort: http
+
+---
+# ===== Grafana: o painel do SlotUp =====
+# Nasce já configurado: a fonte de dados (o Prometheus) e o painel vêm destes ConfigMaps.
+# Acesso só por túnel: kubectl -n monitoring port-forward svc/grafana 3000:3000
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-provisioning
+  namespace: monitoring
+data:
+  datasources.yaml: |
+    apiVersion: 1
+    datasources:
+      - name: Prometheus
+        uid: prometheus
+        type: prometheus
+        access: proxy
+        url: http://prometheus.monitoring.svc:9090
+        isDefault: true
+      - name: Loki
+        uid: loki
+        type: loki
+        access: proxy
+        url: http://loki.monitoring.svc:3100
+        jsonData:
+          maxLines: 1000
+  dashboards.yaml: |
+    apiVersion: 1
+    providers:
+      - name: slotup
+        folder: SlotUp
+        type: file
+        options:
+          path: /etc/grafana/dashboards
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboard-slotup
+  namespace: monitoring
+data:
+  slotup.json: |
+    {
+      "uid": "slotup",
+      "title": "SlotUp",
+      "time": {"from": "now-30m", "to": "now"},
+      "refresh": "10s",
+      "schemaVersion": 39,
+      "panels": [
+        {"type": "stat", "title": "Réplicas a responder", "gridPos": {"x": 0, "y": 0, "w": 6, "h": 4},
+         "datasource": {"type": "prometheus", "uid": "prometheus"},
+         "targets": [{"refId": "A", "expr": "count by (servico) (up{job=\"slotup\"} == 1)", "legendFormat": "{{servico}}"}]},
+        {"type": "stat", "title": "Instâncias do PostgreSQL", "gridPos": {"x": 6, "y": 0, "w": 6, "h": 4},
+         "datasource": {"type": "prometheus", "uid": "prometheus"},
+         "targets": [{"refId": "A", "expr": "count(up{job=\"postgres\"} == 1) or vector(0)"}]},
+        {"type": "stat", "title": "Erros do servidor (últimos 5 min)", "gridPos": {"x": 12, "y": 0, "w": 6, "h": 4},
+         "datasource": {"type": "prometheus", "uid": "prometheus"},
+         "targets": [{"refId": "A", "expr": "sum(increase(http_requests_total{status=~\"5..\"}[5m])) or vector(0)"}]},
+        {"type": "stat", "title": "Logins falhados (última hora)", "gridPos": {"x": 18, "y": 0, "w": 6, "h": 4},
+         "datasource": {"type": "prometheus", "uid": "prometheus"},
+         "targets": [{"refId": "A", "expr": "sum(increase(slotup_eventos_seguranca_total{event=\"LOGIN_FAILED\"}[1h])) or vector(0)"}]},
+
+        {"type": "timeseries", "title": "Pedidos por segundo, por serviço", "gridPos": {"x": 0, "y": 4, "w": 12, "h": 8},
+         "datasource": {"type": "prometheus", "uid": "prometheus"}, "fieldConfig": {"defaults": {"unit": "reqps"}, "overrides": []},
+         "targets": [{"refId": "A", "expr": "sum by (servico) (rate(http_requests_total[1m]))", "legendFormat": "{{servico}}"}]},
+        {"type": "timeseries", "title": "Pedidos por segundo, por servidor", "gridPos": {"x": 12, "y": 4, "w": 12, "h": 8},
+         "datasource": {"type": "prometheus", "uid": "prometheus"}, "fieldConfig": {"defaults": {"unit": "reqps"}, "overrides": []},
+         "targets": [{"refId": "A", "expr": "sum by (no) (rate(http_requests_total[1m]))", "legendFormat": "{{no}}"}]},
+
+        {"type": "timeseries", "title": "Latência (95% dos pedidos abaixo de)", "gridPos": {"x": 0, "y": 12, "w": 12, "h": 8},
+         "datasource": {"type": "prometheus", "uid": "prometheus"}, "fieldConfig": {"defaults": {"unit": "s"}, "overrides": []},
+         "targets": [{"refId": "A", "expr": "histogram_quantile(0.95, sum by (le, servico) (rate(http_request_duration_seconds_bucket[5m])))", "legendFormat": "{{servico}}"}]},
+        {"type": "timeseries", "title": "Erros do servidor (% dos pedidos)", "gridPos": {"x": 12, "y": 12, "w": 12, "h": 8},
+         "datasource": {"type": "prometheus", "uid": "prometheus"}, "fieldConfig": {"defaults": {"unit": "percent"}, "overrides": []},
+         "targets": [{"refId": "A", "expr": "100 * sum by (servico) (rate(http_requests_total{status=~\"5..\"}[5m])) / sum by (servico) (rate(http_requests_total[5m]))", "legendFormat": "{{servico}}"}]},
+
+        {"type": "timeseries", "title": "PostgreSQL: atraso da réplica", "gridPos": {"x": 0, "y": 20, "w": 12, "h": 8},
+         "datasource": {"type": "prometheus", "uid": "prometheus"}, "fieldConfig": {"defaults": {"unit": "s"}, "overrides": []},
+         "targets": [{"refId": "A", "expr": "cnpg_pg_replication_lag", "legendFormat": "{{pod}}"}]},
+        {"type": "timeseries", "title": "Eventos de segurança (a cada 5 min)", "gridPos": {"x": 12, "y": 20, "w": 12, "h": 8},
+         "datasource": {"type": "prometheus", "uid": "prometheus"}, "fieldConfig": {"defaults": {"unit": "short"}, "overrides": []},
+         "targets": [{"refId": "A", "expr": "sum by (event) (increase(slotup_eventos_seguranca_total[5m]))", "legendFormat": "{{event}}"}]}
+      ]
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: grafana
+  namespace: monitoring
+  labels:
+    app: grafana
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: grafana
+  template:
+    metadata:
+      labels:
+        app: grafana
+    spec:
+      automountServiceAccountToken: false  # o Grafana não fala com a API do Kubernetes
+      # No nó de controlo, como o Prometheus: continua de pé nos testes de falha
+      nodeSelector:
+        node-role.kubernetes.io/control-plane: ""
+      tolerations:
+        - key: node-role.kubernetes.io/control-plane
+          operator: Exists
+          effect: NoSchedule
+      containers:
+        - name: grafana
+          image: grafana/grafana:12.0.0
+          env:
+            - name: GF_SECURITY_ADMIN_USER
+              value: admin
+            - name: GF_SECURITY_ADMIN_PASSWORD   # do .env, pelo Secret grafana-admin (deploy.sh)
+              valueFrom:
+                secretKeyRef:
+                  name: grafana-admin
+                  key: password
+            - name: GF_USERS_ALLOW_SIGN_UP       # ninguém cria contas novas
+              value: "false"
+            - name: GF_AUTH_ANONYMOUS_ENABLED    # sem login, não se vê nada
+              value: "false"
+          ports:
+            - name: http
+              containerPort: 3000
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 5
+          volumeMounts:
+            - name: provisioning
+              mountPath: /etc/grafana/provisioning/datasources/datasources.yaml
+              subPath: datasources.yaml
+            - name: provisioning
+              mountPath: /etc/grafana/provisioning/dashboards/dashboards.yaml
+              subPath: dashboards.yaml
+            - name: painel
+              mountPath: /etc/grafana/dashboards
+            - name: dados
+              mountPath: /var/lib/grafana
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 384Mi
+      volumes:
+        - name: provisioning
+          configMap:
+            name: grafana-provisioning
+        - name: painel
+          configMap:
+            name: grafana-dashboard-slotup
+        - name: dados
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: grafana
+  namespace: monitoring
+spec:
+  selector:
+    app: grafana
+  ports:
+    - name: http
+      port: 3000
+      targetPort: http
